@@ -3,7 +3,7 @@
 ## 1. Gradle 骨格
 
 - [ ] 1.1 DataGrip の JBR バージョンを確認し jvmTarget を確定する（design D2。恐らく 21。確認結果を design.md に追記）
-- [ ] 1.2 Gradle Wrapper を導入し `settings.gradle.kts` / `build.gradle.kts` / `gradle/libs.versions.toml` を作成する（`rootProject.name = "d1-kotlin-jdbc"`（PLAN.md §1 名前の方針・JAR 名の元）、Kotlin/JVM プラグイン + 確定した jvmTarget。検証: `./gradlew help` が成功）
+- [ ] 1.2 Gradle Wrapper を導入し `settings.gradle.kts` / `build.gradle.kts` / `gradle/libs.versions.toml` を作成する（`rootProject.name = "d1-kotlin-jdbc"`（PLAN.md §1 名前の方針・JAR 名の元）、Kotlin/JVM プラグイン + 確定した jvmTarget。コンテナに gradle 本体は無いため、Wrapper 生成は services.gradle.org から配布 zip を一時取得・展開して `gradle wrapper` を実行する（取得先は到達可能なことを確認済み）。検証: `./gradlew help` が成功）
 - [ ] 1.3 テスト依存（Kotest FunSpec / kotest-property / MockWebServer）を version catalog に追加し、サンプルテスト 1 件で `./gradlew test` が緑になることを確認する
 - [ ] 1.4 ベースパッケージ `dev.thinkami.d1jdbc`（レビュー結果で確定した名前）のディレクトリ骨格 `src/main/kotlin/.../internal/` を作成する
 
