@@ -26,7 +26,9 @@ context: |
   ## Kotlin 設計指針
   - JDBC の未実装メソッドは by 委譲でデフォルト実装（SQLFeatureNotSupportedException）に
     委ね、サポートするものだけ override
-  - ドライバー登録は ServiceLoader（META-INF/services/java.sql.Driver）のみ
+  - ドライバー登録は ServiceLoader（META-INF/services/java.sql.Driver）+ クラス初期化時の
+    DriverManager.registerDriver の両方。片方だけでは DriverManager から発見されない
+    （PLAN.md §5。利用者側の Class.forName が不要になるのが JDBC 4.0 の趣旨）
   - D1 API モデルは data class + sealed class（成功/エラーの網羅性検査）
   - 仕様上 null を返すメソッドは明示的に ? 付きで override
 

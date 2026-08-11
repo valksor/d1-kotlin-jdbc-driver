@@ -177,7 +177,12 @@ src/main/kotlin/<自パッケージ>/
 
 - 未実装メソッドは `by` 委譲でデフォルト実装（全メソッド `SQLFeatureNotSupportedException`）に
   委ね、サポートするものだけ override
-- ドライバー登録は ServiceLoader のみ（static 初期化ハック不要）
+- ドライバー登録は ServiceLoader（`META-INF/services/java.sql.Driver`）+ クラス初期化時の
+  `DriverManager.registerDriver` の両方で行う。`DriverManager` は ServiceLoader で見つけた
+  ドライバーを生成するだけで登録しないため、片方だけでは発見されない（JDK 21 の
+  `DriverManager.ensureDriversInitialized` を確認。change B 実装時に判明・2026-08-11）。
+  JDBC 4.0 が不要にしたのは**利用者側の** `Class.forName` であって、ドライバー側の
+  登録ブロックではない
 - 仕様上 null を返すメソッドは明示的に `?` 付きで override（platform type 対策）
 - D1 API モデルは data class + sealed class（成功/エラーを `when` の網羅性検査付きで表現）
 - `DatabaseMetaData.getDriverName()` は `Cloudflare D1 JDBC Driver for JetBrains IDEs` を返し、
@@ -228,6 +233,9 @@ src/main/kotlin/<自パッケージ>/
 
 - jvmTarget の具体値: DataGrip の JBR バージョンを確認して確定（§1）
 - クエリパラメータ候補の洗い出し内容: change B の design.md 内で整理（§4-4）
+- REST `/query` の複数文 1 リクエストの原子性検証と `executeBatch()` への写像:
+  change C のバッチ設計時に実 D1 で実験して判断（詳細は change B の design.md
+  Open Questions。DataGrip の Submit が `executeBatch()` を使うかの観察も含む）
 
 ## 8. 参考リンク
 

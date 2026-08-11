@@ -36,7 +36,7 @@ class D1HttpClient(
             attempts++
             val response = send(request)
             val status = response.statusCode()
-            if (!isRetryableStatus(status)) return interpret(response.body())
+            if (!isRetryableStatus(status)) return interpret(status, response.body())
 
             if (!retryable) {
                 throw D1ServerErrorException(
@@ -86,14 +86,17 @@ class D1HttpClient(
             throw D1TransportException("D1 API へのリクエストが中断されました: " + baseUrl, e)
         }
 
-    private fun interpret(body: String): D1QueryResult {
+    private fun interpret(status: Int, body: String): D1QueryResult {
         val root = parseBody(body)
         val errors = readErrors(root)
-        if (errors.isNotEmpty()) return D1QueryResult.Failure(errors)
+        if (errors.isNotEmpty()) return D1QueryResult.Failure(status, errors)
 
         val success = root.members["success"]
         if (success == JsonBoolean(false)) {
-            return D1QueryResult.Failure(listOf(D1ApiError(null, "D1 API が success:false を返しました")))
+            return D1QueryResult.Failure(
+                status,
+                listOf(D1ApiError(null, "D1 API が success:false を返しました")),
+            )
         }
         if (success != JsonBoolean(true)) {
             throw D1ResponseFormatException("D1 API の応答に success フィールドがありません")

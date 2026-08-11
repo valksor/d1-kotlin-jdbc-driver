@@ -11,8 +11,13 @@ sealed interface D1QueryResult {
     /** クエリが実行された。[rows] は列名から値への写像の並び。 */
     data class Success(val rows: List<Map<String, JsonValue>>, val meta: D1Meta) : D1QueryResult
 
-    /** D1 API が `errors[]` を返した。 */
-    data class Failure(val errors: List<D1ApiError>) : D1QueryResult
+    /**
+     * D1 API が `errors[]` を返した。
+     *
+     * [statusCode] は応答の HTTP ステータス。JDBC 層が認証失敗（401/403）と SQL エラーを
+     * 区別するために使う。`errors[]` のコード体系だけに頼るより壊れにくい。
+     */
+    data class Failure(val statusCode: Int, val errors: List<D1ApiError>) : D1QueryResult
 }
 
 /** D1 API の `errors[]` の 1 要素。 */
@@ -28,7 +33,7 @@ data class D1Meta(
 )
 
 /**
- * D1 クライアント層の異常。JDBC の SQLException への変換は上位層（JDBC 層）の責務とする。
+ * ドライバー内部層の異常。JDBC の SQLException への変換は上位層（JDBC 層）の責務とする。
  *
  * メッセージにはトークンとレスポンスボディを含めない（ボディにシークレットが載りうるため）。
  */

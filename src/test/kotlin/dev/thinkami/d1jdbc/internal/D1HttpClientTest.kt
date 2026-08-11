@@ -152,6 +152,7 @@ class D1HttpClientTest : FunSpec({
 
                 val result = client.query("SELCT 1").shouldBeInstanceOf<D1QueryResult.Failure>()
 
+                result.statusCode shouldBe 400
                 result.errors.size shouldBe 1
                 result.errors[0].code shouldBe 7500
                 result.errors[0].message shouldContain "syntax error"
@@ -162,7 +163,24 @@ class D1HttpClientTest : FunSpec({
             withClient {
                 server.enqueue(MockResponse(code = 200, body = ERROR_BODY))
 
-                client.query("SELCT 1").shouldBeInstanceOf<D1QueryResult.Failure>()
+                val result = client.query("SELCT 1").shouldBeInstanceOf<D1QueryResult.Failure>()
+
+                result.statusCode shouldBe 200
+            }
+        }
+
+        test("認証エラーの HTTP ステータスを失敗結果に伝える") {
+            withClient {
+                server.enqueue(
+                    MockResponse(
+                        code = 403,
+                        body = """{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}""",
+                    ),
+                )
+
+                val result = client.query("SELECT 1").shouldBeInstanceOf<D1QueryResult.Failure>()
+
+                result.statusCode shouldBe 403
             }
         }
 

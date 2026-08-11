@@ -1,3 +1,5 @@
+import java.net.URLClassLoader
+import java.util.ServiceLoader
 import java.util.zip.ZipFile
 
 plugins {
@@ -87,6 +89,61 @@ abstract class VerifyShadowRelocation : DefaultTask() {
     }
 }
 
+/**
+ * 配布 JAR だけでドライバーが発見されることを検証する。
+ *
+ * DataGrip は Custom JAR を classpath に置くだけで Driver class を自動検出する前提のため、
+ * サービス登録ファイルの生存と ServiceLoader での発見可能性を機械的に確かめる。
+ */
+abstract class VerifyServiceRegistration : DefaultTask() {
+
+    @get:InputFile
+    abstract val jarFile: RegularFileProperty
+
+    /** 検証するサービスの型名。 */
+    @get:Input
+    abstract val serviceType: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val jar = jarFile.get().asFile
+        val service = serviceType.get()
+        val entryName = "META-INF/services/$service"
+
+        val declared = ZipFile(jar).use { zip ->
+            val entry = zip.getEntry(entryName)
+                ?: throw GradleException("$entryName が ${jar.name} にありません")
+            zip.getInputStream(entry).bufferedReader().readLines()
+                .map { it.substringBefore('#').trim() }
+                .filter { it.isNotEmpty() }
+        }
+        if (declared.size != 1) {
+            throw GradleException("$entryName の記載は 1 件であるべきですが ${declared.size} 件でした: $declared")
+        }
+
+        val className = declared.single()
+        val classEntry = className.replace('.', '/') + ".class"
+        val hasClass = ZipFile(jar).use { zip -> zip.getEntry(classEntry) != null }
+        if (!hasClass) {
+            throw GradleException("$entryName が指す $className が ${jar.name} にありません")
+        }
+
+        // Gradle 自身の classpath から切り離し、JAR 単独で発見できることを確かめる。
+        val platform = ClassLoader.getPlatformClassLoader()
+        URLClassLoader(arrayOf(jar.toURI().toURL()), platform).use { loader ->
+            val serviceClass = Class.forName(service, false, platform)
+            val found: List<Any> = ServiceLoader.load(serviceClass, loader).toList()
+            val foundNames = found.map { provider -> provider.javaClass.name }
+            if (foundNames != listOf(className)) {
+                throw GradleException(
+                    "${jar.name} 単独の ServiceLoader で $className が 1 件発見されませんでした: $foundNames",
+                )
+            }
+        }
+        logger.lifecycle("サービス登録 OK: ${jar.name} / $service = $className")
+    }
+}
+
 /** ランタイム依存が kotlin-stdlib とその推移的依存だけであることを検証する（PLAN.md §1）。 */
 abstract class VerifyRuntimeDependencies : DefaultTask() {
 
@@ -130,9 +187,16 @@ val verifyShadowRelocation = tasks.register<VerifyShadowRelocation>("verifyShado
     relocatedPrefix.set(shadedPackage.replace('.', '/') + "/kotlin/")
 }
 
+val verifyServiceRegistration = tasks.register<VerifyServiceRegistration>("verifyServiceRegistration") {
+    description = "shaded JAR 単独でドライバーが ServiceLoader から発見できることを検証する"
+    group = "verification"
+    jarFile.set(tasks.shadowJar.flatMap { it.archiveFile })
+    serviceType.set("java.sql.Driver")
+}
+
 // ユニットテストの常時実行と配布物の検証を分けるため、check ではなく shadowJar に紐づける。
 tasks.shadowJar {
-    finalizedBy(verifyShadowRelocation)
+    finalizedBy(verifyShadowRelocation, verifyServiceRegistration)
 }
 
 val verifyRuntimeDependencies = tasks.register<VerifyRuntimeDependencies>("verifyRuntimeDependencies") {
