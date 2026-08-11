@@ -22,6 +22,8 @@ Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotl
 | kotlin-stdlib relocation | 入れる（`<自パッケージ>.shaded.kotlin` へ）。DataGrip 等 Kotlin 製ホストとの stdlib 衝突予防 |
 | 統合テスト用 D1 | データベース名 `d1-jdbc-driver-test`（統合テスト専用 Cloudflare アカウント内に作成済み） |
 | 開発プロセス | OpenSpec（Fission-AI/openspec）によるスペック駆動 |
+| サポート範囲 | JetBrains IDE の Database Tools（DataGrip、IntelliJ IDEA Ultimate 等）からの利用のみをサポート対象とする。アプリケーション組み込み等、他の JDBC ホストでの動作は保証しない。Cloudflare Workers は Java 実行環境を持たないため利用経路として考慮しない（2026-08 調査済み） |
+| 名前の方針 | リポジトリ名・成果物名は汎用の `d1-kotlin-jdbc` のまま（`rootProject.name` に設定し JAR 名の元とする）。サポート範囲は名前ではなく README と `getDriverName()` で明示する |
 
 ### 「ゼロ依存」の定義
 
@@ -120,7 +122,7 @@ Opus 5 での長時間自律実行を優先し、change の境界は「人間の
 | --- | --- | --- |
 | **A. 基盤** | Gradle 骨格（Wrapper / shadowJar / relocation）+ 最小 JSON パーサ + D1HttpClient（リトライ含む） | ユニットテスト + PBT 全緑、relocation 検証タスク通過（`kotlin/` 直下が JAR に残っていない等） |
 | **B. JDBC 縦一本** | Driver / Connection / Statement / ResultSet + 統合テスト。**proposal/design.md で JDBC URL 仕様（§4）を確定しレビューを受ける** | 実 D1 への SELECT が通る（統合テスト緑） |
-| **C. 完成** | DatabaseMetaData 系 + PreparedStatement / バッチ / 生成キー + CI（GitHub Actions、ユニットテストのみ） | CI 緑 + ユーザーの DataGrip 目視確認 |
+| **C. 完成** | DatabaseMetaData 系 + PreparedStatement / バッチ / 生成キー + CI（GitHub Actions、ユニットテストのみ）+ README 整備（サポート範囲の明記・DataGrip 設定手順） | CI 緑 + ユーザーの DataGrip 目視確認 |
 
 ## 4. JDBC URL 仕様(確定。change B の design.md に転記する)
 
@@ -178,6 +180,8 @@ src/main/kotlin/<自パッケージ>/
 - ドライバー登録は ServiceLoader のみ（static 初期化ハック不要）
 - 仕様上 null を返すメソッドは明示的に `?` 付きで override（platform type 対策）
 - D1 API モデルは data class + sealed class（成功/エラーを `when` の網羅性検査付きで表現）
+- `DatabaseMetaData.getDriverName()` は `Cloudflare D1 JDBC Driver for JetBrains IDEs` を返し、
+  接続情報画面やログ上でサポート範囲（§1）が自己申告されるようにする（change C で実装）
 
 ### 参考実装から「考え方」として取り込む観点（コードは見て学ぶだけ、転記禁止）
 

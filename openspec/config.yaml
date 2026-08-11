@@ -18,6 +18,11 @@ context: |
   - jvmTarget: DataGrip の JBR が許容する最新（実装時に確認、恐らく 21）
   - Gradle Kotlin DSL + Wrapper。build/ ディレクトリは named volume に逃がさない
 
+  ## サポート範囲
+  JetBrains IDE の Database Tools（DataGrip 等）からの利用のみをサポート。
+  他の JDBC ホストでの動作は保証しない。サポート範囲は名前でなく
+  README と getDriverName() で明示する（PLAN.md §1）。
+
   ## Kotlin 設計指針
   - JDBC の未実装メソッドは by 委譲でデフォルト実装（SQLFeatureNotSupportedException）に
     委ね、サポートするものだけ override
