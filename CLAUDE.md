@@ -26,6 +26,9 @@ Cloudflare D1 向け Kotlin 製 JDBC ドライバー（MIT ライセンス・新
   テーブル作成・削除は自由。テスト用テーブルは `it_` プレフィックスを付け teardown で消す
 - トークンは Account API Token。ドライバー実装では `/accounts/` 配下の D1 API のみを使い、
   `/user/*` 系エンドポイントは呼ばない（PLAN.md §4-3）
+- **コミットは未署名で行う**（署名鍵はコンテナに無い。ホスト側の `/resign-commits` スキルで
+  push 前に一括再署名する。詳細は [docs/host-setup.md](docs/host-setup.md)）。
+  **`git push` は実行しない**（ユーザーが明示的に行う）
 
 ## ビルド・テスト
 
