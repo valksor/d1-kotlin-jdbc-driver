@@ -1,1 +1,5 @@
 reference/
+
+# Gradle
+.gradle/
+build/

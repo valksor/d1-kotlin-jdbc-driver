@@ -1,0 +1,51 @@
+package dev.thinkami.d1jdbc.internal
+
+/**
+ * D1 API を呼び出し、レスポンスを解釈できた場合の結果。
+ *
+ * 呼び出し側が `when` で成功・失敗を網羅できるよう sealed にしている。
+ * 接続不能や解釈不能といった輸送層の異常は結果ではなく [D1ClientException] で表す。
+ */
+sealed interface D1QueryResult {
+
+    /** クエリが実行された。[rows] は列名から値への写像の並び。 */
+    data class Success(val rows: List<Map<String, JsonValue>>, val meta: D1Meta) : D1QueryResult
+
+    /** D1 API が `errors[]` を返した。 */
+    data class Failure(val errors: List<D1ApiError>) : D1QueryResult
+}
+
+/** D1 API の `errors[]` の 1 要素。 */
+data class D1ApiError(val code: Int?, val message: String)
+
+/** D1 API の `meta`。D1 側の変更に備え、どのフィールドも欠落しうるものとして扱う。 */
+data class D1Meta(
+    val changes: Long? = null,
+    val lastRowId: Long? = null,
+    val rowsRead: Long? = null,
+    val rowsWritten: Long? = null,
+    val duration: Double? = null,
+)
+
+/**
+ * D1 クライアント層の異常。JDBC の SQLException への変換は上位層（JDBC 層）の責務とする。
+ *
+ * メッセージにはトークンとレスポンスボディを含めない（ボディにシークレットが載りうるため）。
+ */
+open class D1ClientException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/** 接続できない・タイムアウトした等、レスポンスを受け取れなかった。 */
+class D1TransportException(message: String, cause: Throwable? = null) : D1ClientException(message, cause)
+
+/** レスポンスを受け取ったが D1 API の応答として解釈できなかった。 */
+class D1ResponseFormatException(message: String, cause: Throwable? = null) : D1ClientException(message, cause)
+
+/** リトライ対象のステータス（429 / 5xx）で失敗し、再試行しなかった。 */
+class D1ServerErrorException(val statusCode: Int, message: String) : D1ClientException(message)
+
+/** リトライ上限まで再試行しても [statusCode] で失敗し続けた。 */
+class D1RetryExhaustedException(
+    val statusCode: Int,
+    val attempts: Int,
+    message: String,
+) : D1ClientException(message)
