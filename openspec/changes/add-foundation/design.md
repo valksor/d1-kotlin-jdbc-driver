@@ -30,11 +30,14 @@ relocation 先は `dev.thinkami.d1jdbc.shaded.kotlin`。
 検討した代替案は `com.github.thinkami.d1jdbc` / `io.github.thinkami.d1jdbc`
 （Maven Central 公開向き）だが、公開予定がないため採らなかった。
 
-### D2. jvmTarget = 21
+### D2. jvmTarget = 21【実機確認済み 2026-08-11】
 
-DataGrip 2024.2 以降の JBR は 21 系（PLAN.md §1 の見込みどおり）。Kotlin は最新安定版、
-Gradle は Wrapper で最新安定版に固定する。具体バージョンは apply 時に確認して
-version catalog（`gradle/libs.versions.toml`）に固定する。
+利用先 IDE（WebStorm、Database Tools 同梱）の実機で
+`Runtime version: 21.0.9+10-b1163.94 aarch64` を確認し、JBR 21 で確定
+（PLAN.md §1 の見込みどおり。同世代の JetBrains IDE は同じ JBR メジャーを積むため
+DataGrip 等でも同値）。Kotlin は最新安定版、Gradle は Wrapper で最新安定版に固定する。
+具体バージョンは apply 時に確認して version catalog（`gradle/libs.versions.toml`）に
+固定する。
 
 ### D3. Shadow プラグイン（com.gradleup.shadow）+ relocation 2 系統
 
