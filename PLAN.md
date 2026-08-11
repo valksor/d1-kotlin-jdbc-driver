@@ -34,7 +34,7 @@ Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotl
 コード転記は**ライセンスの種類に関わらず一切禁止**。コード・コメント・識別子名の転写を含む。
 取り込んでよいのは設計上の考え方・挙動の仕様のみ（§7 参照）。
 「短いから」「MIT 部分だから」等の例外判断は行わない。このルールは CLAUDE.md にも明記する
-（OpenSpec が管理するブロックの外側に独自セクションとして書く）。
+（OpenSpec 1.8 は CLAUDE.md を生成・変更しないため、独自に新規作成してよい）。
 
 ## 2. 開発環境
 
@@ -98,11 +98,13 @@ Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotl
 ### 初回セッションの流れ
 
 1. VS Code「Reopen in Container」→ post-create.sh が nc / Node / OpenSpec CLI をインストール
-2. **ユーザーが** VS Code 統合ターミナルで `openspec init` を一度だけ実行（対話式。AI ツールは
-   Claude Code を選択）。生成物（`openspec/`・スラッシュコマンド定義・CLAUDE.md 変更）をコミット
+2. **ユーザーが** VS Code 統合ターミナルで `openspec init` を一度だけ実行（実施済み・v1.8.0）。
+   生成物は `openspec/config.yaml`（specs/ changes/ は空）、`.claude/commands/opsx/`、
+   `.claude/skills/openspec-*`。CLAUDE.md は生成・変更されない。これらをコミット
 3. Claude Desktop から SSH 接続してセッション開始（init 後に開くこと。`/opsx:*` は
    セッション開始時に読み込まれるため）
-4. 本ドキュメントの規約類を `openspec/project.md` へ記入 → change A の `/opsx:propose` から実装開始
+4. 本ドキュメントの規約類を **`openspec/config.yaml` の `context:`（必要なら `rules:`）** へ記入し、
+   CLAUDE.md を新規作成（コード非転記ルール等）→ change A の `/opsx:propose` から実装開始
 
 ### コミット対象の区別
 
