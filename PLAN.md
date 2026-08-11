@@ -1,0 +1,224 @@
+# Cloudflare D1 向け Kotlin JDBC ドライバー 実装計画
+
+計画セッション（2026-08-11）で確定した内容の集約。実装セッションはこのドキュメントを起点とし、
+恒常的な規約は `openspec/project.md` へ、実装単位の設計は各 change の proposal/design.md へ移していく。
+
+## 1. プロジェクトの目的と基本方針
+
+Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotlin 製ドライバーを新規実装する。
+主要ターゲットは DataGrip（JetBrains IDE）からの利用。shaded JAR 1 つで完結する配布形態とする。
+
+### 確定事項
+
+| 項目 | 決定 |
+| --- | --- |
+| ライセンス | MIT |
+| 実装言語 | Kotlin（JVM） |
+| ビルド | Gradle Kotlin DSL + Wrapper |
+| ランタイム依存 | kotlin-stdlib のみ（shaded JAR に relocate して同梱） |
+| HTTP | JDK 標準 `java.net.http.HttpClient` |
+| JSON | 自作の最小 JSON パーサ/ライタ（D1 レスポンス構造特化） |
+| jvmTarget | DataGrip の JBR が許容する範囲でできるだけ新しいバージョン。実装時に JBR バージョンを確認して確定（恐らく 21）。古い JVM への互換対応（11 等）はしない |
+| kotlin-stdlib relocation | 入れる（`<自パッケージ>.shaded.kotlin` へ）。DataGrip 等 Kotlin 製ホストとの stdlib 衝突予防 |
+| 統合テスト用 D1 | データベース名 `d1-jdbc-driver-test`（統合テスト専用 Cloudflare アカウント内に作成済み） |
+| 開発プロセス | OpenSpec（Fission-AI/openspec）によるスペック駆動 |
+
+### 「ゼロ依存」の定義
+
+ランタイム依存 = kotlin-stdlib のみ。テスト依存（Kotest / kotest-property / MockWebServer 等）と
+ビルド時プラグイン（Shadow 等）は対象外で、効率優先で自由に選ぶ。
+
+### コード非転記ルール（最重要・無条件）
+
+`reference/` に clone した参考実装（afkfish/d1-jdbc-driver, isaac-mcfadyen/d1-jdbc-driver）からの
+コード転記は**ライセンスの種類に関わらず一切禁止**。コード・コメント・識別子名の転写を含む。
+取り込んでよいのは設計上の考え方・挙動の仕様のみ（§7 参照）。
+「短いから」「MIT 部分だから」等の例外判断は行わない。このルールは CLAUDE.md にも明記する
+（OpenSpec が管理するブロックの外側に独自セクションとして書く）。
+
+## 2. 開発環境
+
+- mac + Docker Desktop 上の devcontainer に Claude Desktop から SSH 接続（構築済みの
+  `Host devcontainer-*` + ProxyCommand 構成を流用）。SSH ホスト名: `devcontainer-d1-kotlin-jdbc`
+- リモートフォルダ: `/workspaces/d1-kotlin-jdbc`
+
+### devcontainer.json の要点
+
+- イメージ: `mcr.microsoft.com/devcontainers/java:21`
+- features: `sshd` に加えて **`ghcr.io/devcontainers/features/node:1` を追加**（OpenSpec CLI が
+  Node.js 20.19+ を要求するため。ベースイメージに Node は無い）
+- mounts:
+  - SSH 公開鍵（read-only bind）
+  - `~/.config/d1-jdbc/secrets.env` → `/tmp/d1-secrets.env`（read-only bind）
+  - `claude-code-config-${devcontainerId}` → `~/.claude`（named volume）
+  - `gradle-cache-${devcontainerId}` → `~/.gradle`（named volume）
+- `build/` は named volume に**逃がさない**（shaded JAR をホストの DataGrip から参照するため）
+
+### post-create.sh の要点
+
+- `netcat-openbsd` インストール、公開鍵の authorized_keys 登録
+- named volume の chown
+- `.bashrc` で `CLAUDE_CONFIG_DIR` と `/tmp/d1-secrets.env` の環境変数伝播
+- **`npm install -g @fission-ai/openspec@latest` を追加**
+
+### 送信先制限を導入する場合の許可ドメイン
+
+`services.gradle.org` / `plugins.gradle.org` / `repo1.maven.org` / `api.cloudflare.com` /
+**`registry.npmjs.org`**（OpenSpec 用に追加）
+
+### シークレット管理
+
+- `~/.config/d1-jdbc/secrets.env`（ホスト側、chmod 600）に
+  `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_D1_DATABASE_ID` を置き、
+  コンテナへ read-only bind。リポジトリ内 `.env` 方式は採らない
+- この方式は事故的なコミット・複製・コンテキスト混入の確率を下げる策であり、
+  コンテナ内からのアクセス制御ではない
+
+### API トークン（払い出し済み・運用ルール）
+
+- 統合テスト専用の Cloudflare 無料アカウントを、既存ユーザーのダッシュボード
+  「Create Account」機能（2026-08 提供開始、同一ユーザーで最大 5 Free アカウント）で作成
+- User API Token / Custom Token / 権限は **Account / D1 / Edit のみ** /
+  Account Resources は専用アカウントに限定 / TTL は短く（2〜4 週間）、失効したら再発行
+- D1 権限はデータベース単位に絞れないため、被害範囲の限定はアカウント分離で実現している。
+  漏洩時に失うのは使い捨てのテスト DB のみ
+- 検証: `curl https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`
+
+## 3. OpenSpec による開発プロセス
+
+### 初回セッションの流れ
+
+1. VS Code「Reopen in Container」→ post-create.sh が nc / Node / OpenSpec CLI をインストール
+2. **ユーザーが** VS Code 統合ターミナルで `openspec init` を一度だけ実行（対話式。AI ツールは
+   Claude Code を選択）。生成物（`openspec/`・スラッシュコマンド定義・CLAUDE.md 変更）をコミット
+3. Claude Desktop から SSH 接続してセッション開始（init 後に開くこと。`/opsx:*` は
+   セッション開始時に読み込まれるため）
+4. 本ドキュメントの規約類を `openspec/project.md` へ記入 → change A の `/opsx:propose` から実装開始
+
+### コミット対象の区別
+
+- `openspec/`・`.claude/commands/` 等の OpenSpec 生成物: **コミットする**
+- `reference/`（参考実装の clone）: **gitignore**（コミットしない）
+
+### change 構成（3 分割）
+
+Opus 5 での長時間自律実行を優先し、change の境界は「人間の判断が価値を持つ地点」にのみ置く。
+細粒度の作業チェックポイントは各 change の tasks.md が担う。
+
+| change | 内容 | 完了ゲート |
+| --- | --- | --- |
+| **A. 基盤** | Gradle 骨格（Wrapper / shadowJar / relocation）+ 最小 JSON パーサ + D1HttpClient（リトライ含む） | ユニットテスト + PBT 全緑、relocation 検証タスク通過（`kotlin/` 直下が JAR に残っていない等） |
+| **B. JDBC 縦一本** | Driver / Connection / Statement / ResultSet + 統合テスト。**proposal/design.md で JDBC URL 仕様（§4）を確定しレビューを受ける** | 実 D1 への SELECT が通る（統合テスト緑） |
+| **C. 完成** | DatabaseMetaData 系 + PreparedStatement / バッチ / 生成キー + CI（GitHub Actions、ユニットテストのみ） | CI 緑 + ユーザーの DataGrip 目視確認 |
+
+## 4. JDBC URL 仕様(確定。change B の design.md に転記する)
+
+1. **サブプロトコル**: `jdbc:cloudflare:d1://...`。製品名ベースの多段コロン
+   （`jdbc:oracle:thin:` 等と同じ慣行）。作者名は URL に出さず、パッケージ名で表現する
+2. **パス**: database_id（UUID）のみ。account_id は URL に含めない
+3. **認証情報**: user 欄 = account_id / password 欄 = API トークン（DataGrip の Password 保護と
+   一致させる）。プログラム利用向けに Properties キー（`accountId` / `apiToken`）の等価経路を
+   用意し、優先順位を design.md に明記。**トークンを URL に含める仕様は禁止**
+4. **クエリパラメータ**: 今回は実装しない。design.md で将来候補の洗い出しのみ行う
+   （大半は D1 API のオプションではなくドライバー挙動設定になる見込み:
+   リトライ・タイムアウト・/raw 選択・Sessions API 対応等）
+5. **baseUrl**: Properties 限定で注入可能にする（デフォルト `https://api.cloudflare.com`）。
+   URL クエリでの指定は攻撃面（細工 URL によるトークン送信先の差し替え）になるため不可。
+   MockWebServer テストと DataGrip の Advanced タブから設定できる露出がちょうど良い
+6. **パース規則・エラー仕様**:
+   - 他人宛 URL → `acceptsURL()` false / `connect()` は例外を投げず null(JDBC の契約)
+   - 自分宛だが不正 → `SQLException` 系を投げる。database_id の UUID 形式検証は接続時に行う
+     （MySQL/PostgreSQL ドライバー同様、Test Connection で即エラーが出るように）
+   - 未知のクエリパラメータ・Properties キーはエラーにする（タイポの静かな無視を防ぐ）
+   - `Connection.isValid()` は `SELECT 1` を投げる実装とし、「URL の間違い」と
+     「トークン・ネットワークの問題」が別のメッセージで区別されるようにする
+   - 例外は状況別サブクラス + SQLState を使い分ける: 形式不正 =
+     `SQLNonTransientConnectionException`(08001) / 認証失敗 =
+     `SQLInvalidAuthorizationSpecException`(28000) / SQL 構文エラー =
+     `SQLSyntaxErrorException`(42000) / リトライ枯渇 =
+     `SQLTransientConnectionException`(08006) / 未実装 =
+     `SQLFeatureNotSupportedException`(0A000)
+7. **参考実装との URL 互換性は意図的に持たない**（design.md に一行明記し、考慮漏れと
+   誤解されないようにする）
+
+## 5. 設計指針（Kotlin らしい JDBC 実装）
+
+### ソース構成
+
+```
+src/main/kotlin/<自パッケージ>/
+├── D1Driver.kt              // java.sql.Driver 実装
+├── D1Connection.kt
+├── D1Statement.kt / D1PreparedStatement.kt
+├── D1ResultSet.kt / D1ResultSetMetaData.kt / D1DatabaseMetaData.kt
+├── internal/
+│   ├── D1HttpClient.kt      // java.net.http ラッパー。リトライもここ
+│   ├── Json.kt              // 自作の最小 JSON パーサ/ライタ
+│   └── Unsupported.kt       // 未実装メソッドの共通化
+└── resources/META-INF/services/java.sql.Driver   // ServiceLoader 登録
+```
+
+- 未実装メソッドは `by` 委譲でデフォルト実装（全メソッド `SQLFeatureNotSupportedException`）に
+  委ね、サポートするものだけ override
+- ドライバー登録は ServiceLoader のみ（static 初期化ハック不要）
+- 仕様上 null を返すメソッドは明示的に `?` 付きで override（platform type 対策）
+- D1 API モデルは data class + sealed class（成功/エラーを `when` の網羅性検査付きで表現）
+
+### 参考実装から「考え方」として取り込む観点（コードは見て学ぶだけ、転記禁止）
+
+1. リトライ: 読み取り専用クエリ（SELECT/EXPLAIN/WITH）のみ、HTTP 429/5xx で指数バックオフ最大 3 回
+2. PRAGMA 横取り: D1 非対応の PRAGMA（`journal_mode` 等）へ静的応答を返し IDE イントロスペクションを通す
+3. 内部テーブル除外: `_cf_*` / `sqlite_*` をスキーマ列挙から隠す
+4. `PRAGMA foreign_key_list` による `getImportedKeys()` / `getCrossReference()`
+5. `PRAGMA table_info` の結果キャッシュと DDL 時のクリア
+6. PRAGMA に渡すテーブル名のクォート（SQL インジェクション対策）
+7. `meta.last_row_id` → `getGeneratedKeys()`、`meta.changes` → `executeUpdate()`
+
+## 6. テスト方針
+
+テスト依存はゼロ依存の対象外。Kotest を軸に 3 層構成。
+
+1. **プロパティベーステスト（常時実行）** — kotest-property
+   - 自作 JSON パーサのラウンドトリップ性質（最重要）、エスケープ・Unicode・ネスト深度・巨大数値
+   - SQL 分類器(読み取り専用判定)、PRAGMA 識別子クォート、型アフィニティ判定
+   - 反例は shrink された最小入力を事例ベーステストに固定化して回帰を防ぐ
+2. **事例ベースのユニットテスト（常時実行）** — Kotest FunSpec + MockWebServer
+   - D1 API の成功・`errors[]`・429/5xx を台本として再現し、リトライ回数・PRAGMA 横取り・
+     生成キー・更新件数・内部テーブル除外を検証。baseUrl 注入（§4-5）が前提
+3. **統合テスト（環境変数がある時のみ）** — `enabledIf` で `CLOUDFLARE_API_TOKEN` の有無によりゲート
+   - 実 D1（`d1-jdbc-driver-test`）への接続・CRUD・`getImportedKeys()`
+
+### 動作確認データの管理（Claude が管理、ユーザーは手動投入しない）
+
+- 統合テストのフィクスチャ: 各テストの setup/teardown で作成・削除。テーブル名は
+  `it_` + 実行 ID 等のプレフィックス付きで衝突・消し残しに耐える
+- DataGrip 目視確認用データ: コミットされたシードスクリプト（`seed.sql` またはシード用
+  Gradle タスク）として実装。外部キー・各種型アフィニティ・日本語文字列を含む固定スキーマで、
+  何度でも再構築可能にする
+- ユーザーの役割はシード内容のレビューと DataGrip での目視確認
+
+### DataGrip での最終確認（ホスト側・手動）
+
+1. `./gradlew shadowJar` → `build/libs/*-all.jar` がホスト側から見えること
+2. DataGrip → Data Sources → Driver 追加 → Custom JARs に登録（ServiceLoader 対応で
+   Driver class は自動検出）。URL テンプレートは `jdbc:cloudflare:d1://{database}`、
+   User = account_id、Password = API トークン
+3. スキーマツリーの外部キー表示、`_cf_*` 非表示を確認
+
+## 7. 実装セッションに残る判断事項
+
+- jvmTarget の具体値: DataGrip の JBR バージョンを確認して確定（§1）
+- クエリパラメータ候補の洗い出し内容: change B の design.md 内で整理（§4-4）
+
+## 8. 参考リンク
+
+- Cloudflare D1 HTTP API: https://developers.cloudflare.com/api/resources/d1/
+- OpenSpec: https://github.com/Fission-AI/openspec
+- JDBC 4.3（java.sql）: https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/module-summary.html
+- java.net.http.HttpClient: https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html
+- Kotest: https://kotest.io/ / Property Testing: https://kotest.io/docs/proptest/property-based-testing.html
+- MockWebServer: https://github.com/square/okhttp/tree/master/mockwebserver
+- 参考実装（設計思想の参照のみ・コード転記禁止）:
+  https://github.com/afkfish/d1-jdbc-driver / https://github.com/isaac-mcfadyen/d1-jdbc-driver
+- Claude Code Desktop SSH セッション: https://code.claude.com/docs/ja/desktop#ssh-sessions
+- SSH 接続構成の元記事: https://thinkami.hatenablog.com/entry/2026/08/08/220427
