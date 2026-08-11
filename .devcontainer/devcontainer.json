@@ -1,0 +1,19 @@
+{
+    "name": "d1-kotlin-jdbc",
+    "image": "mcr.microsoft.com/devcontainers/java:21",
+    "remoteUser": "vscode",
+    "features": {
+        "ghcr.io/devcontainers/features/sshd:1": {},
+        "ghcr.io/devcontainers/features/node:1": {}
+    },
+    "mounts": [
+        "source=${localEnv:HOME}/.ssh/devcontainer_projects_key.pub,target=/tmp/devcontainer_projects_key.pub,type=bind,readonly",
+        "source=${localEnv:HOME}/.config/d1-jdbc/secrets.env,target=/tmp/d1-secrets.env,type=bind,readonly",
+        "source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume",
+        "source=gradle-cache-${devcontainerId},target=/home/vscode/.gradle,type=volume"
+    ],
+    "containerEnv": {
+        "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+    },
+    "postCreateCommand": "bash .devcontainer/post-create.sh"
+}

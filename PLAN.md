@@ -78,11 +78,20 @@ Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotl
 
 - 統合テスト専用の Cloudflare 無料アカウントを、既存ユーザーのダッシュボード
   「Create Account」機能（2026-08 提供開始、同一ユーザーで最大 5 Free アカウント）で作成
-- User API Token / Custom Token / 権限は **Account / D1 / Edit のみ** /
-  Account Resources は専用アカウントに限定 / TTL は短く（2〜4 週間）、失効したら再発行
+- **Account API Token（Account Owned Token）** を使用（専用アカウントの
+  Manage Account → Account API Tokens で発行・管理）。権限は **D1 / Edit のみ** /
+  TTL は短く（2〜4 週間）、失効したら再発行
+  - Account API Token は構造的にそのアカウントの外に出られないため、
+    「Account Resources の限定し忘れ」が起き得ない
+  - Account API Token は `/user/*` 系エンドポイントを呼べないが、ドライバーは
+    `/accounts/` 配下の D1 API しか使わないため影響なし（§4-3 参照）
 - D1 権限はデータベース単位に絞れないため、被害範囲の限定はアカウント分離で実現している。
   漏洩時に失うのは使い捨てのテスト DB のみ
-- 検証: `curl https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`
+- 検証（Account API Token 用エンドポイント。`/user/tokens/verify` では Invalid API Token になる）:
+  `curl "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`
+- 将来 CI で統合テストを回す場合はローカル用と別の Account API Token を発行する
+  （例: `d1-jdbc-local` / `d1-jdbc-ci`。独立して失効でき、監査ログで経路を区別できる。
+  CI 用の TTL は導入時に再考）。現計画の CI はユニットテストのみでトークン不要
 
 ## 3. OpenSpec による開発プロセス
 
@@ -118,7 +127,11 @@ Opus 5 での長時間自律実行を優先し、change の境界は「人間の
 2. **パス**: database_id（UUID）のみ。account_id は URL に含めない
 3. **認証情報**: user 欄 = account_id / password 欄 = API トークン（DataGrip の Password 保護と
    一致させる）。プログラム利用向けに Properties キー（`accountId` / `apiToken`）の等価経路を
-   用意し、優先順位を design.md に明記。**トークンを URL に含める仕様は禁止**
+   用意し、優先順位を design.md に明記。**トークンを URL に含める仕様は禁止**。
+   トークン種別（User API Token / Account API Token）は区別せず両対応とする —
+   そのためドライバーは `/accounts/` 配下の D1 API のみを呼び、`/user/*` 系エンドポイント
+   （`/user/tokens/verify` 等）は一切使わない（Account API Token は `/user/*` を呼べないため）。
+   Global API Key（`X-Auth-Email`/`X-Auth-Key` 方式）は非対応
 4. **クエリパラメータ**: 今回は実装しない。design.md で将来候補の洗い出しのみ行う
    （大半は D1 API のオプションではなくドライバー挙動設定になる見込み:
    リトライ・タイムアウト・/raw 選択・Sessions API 対応等）
