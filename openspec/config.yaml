@@ -1,32 +1,65 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+# このプロジェクトの恒常的なコンテキスト。詳細・根拠は PLAN.md（リポジトリ直下）を正とする。
+context: |
+  ## プロジェクト
+  Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotlin 製ドライバー。
+  主要ターゲットは DataGrip。ライセンスは MIT。配布物は shaded JAR 1 つ。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  ## 最重要ルール: コード非転記
+  reference/ 配下の参考実装（afkfish / isaac-mcfadyen）からのコード転記は、
+  ライセンスの種類に関わらず一切禁止（コード・コメント・識別子名を含む）。
+  取り込んでよいのは設計上の考え方・挙動の仕様のみ。例外判断はしない。
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+  ## 技術方針
+  - ランタイム依存 = kotlin-stdlib のみ（shadow で <自パッケージ>.shaded.kotlin に relocate）。
+    テスト依存・ビルドプラグインはこの制約の対象外
+  - HTTP: JDK 標準 java.net.http.HttpClient / JSON: 自作の最小パーサ（D1 レスポンス構造特化）
+  - jvmTarget: DataGrip の JBR が許容する最新（実装時に確認、恐らく 21）
+  - Gradle Kotlin DSL + Wrapper。build/ ディレクトリは named volume に逃がさない
+
+  ## Kotlin 設計指針
+  - JDBC の未実装メソッドは by 委譲でデフォルト実装（SQLFeatureNotSupportedException）に
+    委ね、サポートするものだけ override
+  - ドライバー登録は ServiceLoader（META-INF/services/java.sql.Driver）のみ
+  - D1 API モデルは data class + sealed class（成功/エラーの網羅性検査）
+  - 仕様上 null を返すメソッドは明示的に ? 付きで override
+
+  ## JDBC URL 仕様（確定済み。詳細は PLAN.md §4）
+  jdbc:cloudflare:d1://<database_id(UUID)> / user=account_id / password=API トークン。
+  トークンを URL に含めない。baseUrl は Properties 限定。未知キーはエラー。
+  接続時に UUID 形式検証。isValid() は SELECT 1。/user/* エンドポイントは使わない。
+  参考実装との URL 互換性は意図的に持たない。
+
+  ## テスト方針（3 層）
+  1. kotest-property による PBT（JSON パーサのラウンドトリップが最重要）
+  2. Kotest FunSpec + MockWebServer（D1 API の成功・errors[]・429/5xx を再現）
+  3. 統合テスト: CLOUDFLARE_API_TOKEN の有無で enabledIf ゲート。
+     実 DB は d1-jdbc-driver-test（使い捨て可）。テーブルは it_ プレフィックスで
+     setup/teardown。DataGrip 目視確認用データはシードスクリプトとしてコミット
+
+  ## change 構成（3 分割・PLAN.md §3）
+  A=基盤（Gradle 骨格+JSON パーサ+D1HttpClient）→ B=JDBC 縦一本（URL 仕様の design 含む、
+  ゲート=実 D1 SELECT）→ C=完成（DatabaseMetaData+PreparedStatement+CI、
+  ゲート=CI 緑+ユーザーの DataGrip 目視確認）
+
+rules:
+  proposal:
+    - PLAN.md に確定済みの設計判断は再説明せず該当セクションを参照する
+    - スコープ外を Non-goals として明記する
+  design:
+    - PLAN.md の確定事項と矛盾する提案をする場合は、その旨と理由を明示して人間のレビューを求める
+  tasks:
+    - 各タスクはコマンド（テスト実行等）で完了を検証できる粒度にする
+    - テストを先に書けるタスクはテスト作成を先行タスクにする
+
+operations:
+  apply:
+    guidance:
+      - reference/ のコードは読んで理解してよいが、転記は一切しない（ライセンス無関係・無条件）
+      - タスク完了ごとにユニットテストを実行し、緑を確認してから次へ進む
+      - 統合テストは CLOUDFLARE_API_TOKEN がある環境でのみ実行される前提を崩さない
+      - シークレット値（トークン等）を echo・ログ出力・コミットしない
+  archive:
+    guidance:
+      - archive 前に change の完了ゲート（PLAN.md §3 の表）を満たしたことを確認し、結果を報告する
