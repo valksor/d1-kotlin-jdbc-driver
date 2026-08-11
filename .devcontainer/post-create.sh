@@ -39,5 +39,16 @@ git config --global user.email "1299734+thinkAmi@users.noreply.github.com"
 # 未署名コミットの push を拒否するフック（.git/config 共有によりホスト側でも有効になる）
 git config core.hooksPath scripts/hooks
 
+# テレメトリの無効化（OpenSpec + DO_NOT_TRACK 準拠ツール全般。containerEnv が伝わらない SSH セッションへの保険）
+if ! grep -q 'OPENSPEC_TELEMETRY' ~/.bashrc; then
+    {
+        echo 'export OPENSPEC_TELEMETRY=0'
+        echo 'export DO_NOT_TRACK=1'
+    } >> ~/.bashrc
+fi
+
 # OpenSpec CLI（Node.js は devcontainer feature で導入済み）
 npm install -g @fission-ai/openspec@latest
+
+# 環境変数が伝わらない起動経路への保険として設定ファイルでも無効化
+openspec config set telemetry.enabled false

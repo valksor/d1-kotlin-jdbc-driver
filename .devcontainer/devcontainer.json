@@ -13,7 +13,9 @@
         "source=gradle-cache-${devcontainerId},target=/home/vscode/.gradle,type=volume"
     ],
     "containerEnv": {
-        "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+        "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+        "OPENSPEC_TELEMETRY": "0",
+        "DO_NOT_TRACK": "1"
     },
     "postCreateCommand": "bash .devcontainer/post-create.sh"
 }
