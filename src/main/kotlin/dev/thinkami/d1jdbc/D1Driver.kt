@@ -89,7 +89,7 @@ class D1Driver : Driver {
         // ドライバー名・バージョンは DatabaseMetaData の自己申告と同じ値でなければ
         // ならないため、両者がここを参照する（change C design.md D6）。
         const val MAJOR_VERSION = 0
-        const val MINOR_VERSION = 1
+        const val MINOR_VERSION = 2
         const val VERSION = "" + MAJOR_VERSION + "." + MINOR_VERSION
 
         init {
