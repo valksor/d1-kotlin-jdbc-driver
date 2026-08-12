@@ -201,4 +201,31 @@ class D1StatementTest : FunSpec({
             }
         }
     }
+
+    context("警告チェーン") {
+        test("文と結果集合の警告は常に無く、null を返す") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
+                val statement = connection.createStatement()
+                val rs = statement.executeQuery("SELECT id, name FROM t")
+
+                statement.warnings shouldBe null
+                statement.clearWarnings()
+                rs.warnings shouldBe null
+                rs.clearWarnings()
+            }
+        }
+
+        test("閉じた文・結果集合の警告チェーンは例外") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
+                val statement = connection.createStatement()
+                val rs = statement.executeQuery("SELECT id, name FROM t")
+                statement.close()
+
+                shouldThrow<SQLException> { statement.warnings }
+                shouldThrow<SQLException> { rs.warnings }
+            }
+        }
+    }
 })

@@ -60,6 +60,16 @@ class D1ResultSet internal constructor(
 
     override fun findColumn(columnLabel: String?): Int = indexOf(columnLabel)
 
+    /** D1 クライアント層は警告を生成しないため、警告チェーンは常に空。 */
+    override fun getWarnings(): java.sql.SQLWarning? {
+        requireOpen()
+        return null
+    }
+
+    override fun clearWarnings() {
+        requireOpen()
+    }
+
     override fun wasNull(): Boolean = lastWasNull
 
     override fun getString(columnIndex: Int): String? = when (val value = valueAt(columnIndex)) {

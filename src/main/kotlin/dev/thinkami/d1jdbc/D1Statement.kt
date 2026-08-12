@@ -58,6 +58,16 @@ class D1Statement internal constructor(
 
     override fun getConnection(): Connection = connection
 
+    /** D1 クライアント層は警告を生成しないため、警告チェーンは常に空。 */
+    override fun getWarnings(): java.sql.SQLWarning? {
+        requireOpen()
+        return null
+    }
+
+    override fun clearWarnings() {
+        requireOpen()
+    }
+
     override fun close() {
         if (closed) return
         closed = true

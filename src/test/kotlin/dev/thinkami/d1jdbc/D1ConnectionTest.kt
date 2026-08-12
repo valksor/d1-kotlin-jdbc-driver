@@ -190,6 +190,27 @@ class D1ConnectionTest : FunSpec({
         }
     }
 
+    context("警告チェーン") {
+        test("警告は常に無く、null を返す") {
+            withServer { _, connection ->
+                connection.warnings shouldBe null
+                connection.clearWarnings()
+                connection.warnings shouldBe null
+            }
+        }
+
+        test("閉じた接続の警告チェーンは例外") {
+            MockWebServer().use { server ->
+                server.start()
+                val connection = connectTo(server)
+                connection.close()
+
+                shouldThrow<SQLException> { connection.warnings }
+                shouldThrow<SQLException> { connection.clearWarnings() }
+            }
+        }
+    }
+
     context("シークレットの非漏洩") {
         test("接続の文字列化にトークンが含まれない") {
             withServer { _, connection ->

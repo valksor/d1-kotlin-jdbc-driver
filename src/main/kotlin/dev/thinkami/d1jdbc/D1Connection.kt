@@ -73,6 +73,20 @@ class D1Connection internal constructor(
         if (!autoCommit) throw D1Exceptions.unsupported("java.sql.Connection", "setAutoCommit(false)")
     }
 
+    /**
+     * D1 クライアント層は警告を生成しないため、警告チェーンは常に空。
+     * DataGrip は Test Connection でここを読みに来るので、0A000 にせず null を返す
+     * （仕様上 null を返すメソッドは明示的に override する方針。PLAN.md §5）。
+     */
+    override fun getWarnings(): java.sql.SQLWarning? {
+        requireOpen()
+        return null
+    }
+
+    override fun clearWarnings() {
+        requireOpen()
+    }
+
     override fun isReadOnly(): Boolean = false
 
     override fun setReadOnly(readOnly: Boolean) {
