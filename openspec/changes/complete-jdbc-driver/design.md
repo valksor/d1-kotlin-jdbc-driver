@@ -189,6 +189,16 @@ change B は「自動コミットの無効化は拒否する（rollback で戻�
 rollback が成功し、利用者には本来の DML エラーがそのまま見える（rollback の例外が
 本当の原因を隠す、今回のような事態を防げる）。
 
+**追補 3（同日）**: トランザクション経路の突破後、DataGrip が生成した DML 自体が
+D1 に拒否される事象を確認した。DBMS 不明（Generic 方言）のまま使うと DataGrip は
+`AS` 無しのテーブル別名付き UPDATE（`UPDATE main.<table> t SET t.<col> = ...`）を
+生成するが、SQLite の UPDATE 構文は別名に `AS` を必須とするため構文エラーになる。
+ホストが生成する SQL をドライバーで書き換えることはしない（方針）。対応は
+**ドライバー設定の Options タブで Dialect に SQLite を選ぶ**ことで、README の
+セットアップ手順に明記した。あわせて観察: 単一セル変更の Submit は
+`PreparedStatement.executeUpdate()` で送られる（`executeBatch()` ではない。
+Open Question 3 の部分回答。複数行変更時の挙動は目視確認で引き続き観察）。
+
 ### 5. 生成キー: 実行時にスナップショット
 
 更新実行の完了時に `meta.last_row_id` を文へ記録し、`getGeneratedKeys()` は

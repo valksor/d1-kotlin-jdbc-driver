@@ -30,6 +30,10 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 2. **Driver Files** に上記の JAR を追加する（`META-INF/services` 登録済みなので
    Driver class は自動検出されます）
 3. **URL templates** に `jdbc:cloudflare:d1://{database}` を登録する
+4. **Options タブの Dialect で `SQLite` を選ぶ（重要）**。D1 は SQLite 文法です。
+   未設定（Generic）のままだと、グリッド編集の Submit などで DataGrip が汎用方言の
+   SQL（`AS` 無しのテーブル別名付き UPDATE など）を生成し、D1 に構文エラーで
+   拒否されます
 
 ### 3. データソースを作る
 
