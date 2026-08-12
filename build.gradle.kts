@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "dev.thinkami"
-version = "0.0.3-SNAPSHOT"
+version = "0.0.3"
 
 /** relocation 先。JAR の中身とこの値がずれないよう 1 箇所で持つ。 */
 val shadedPackage = "dev.thinkami.d1jdbc.shaded"

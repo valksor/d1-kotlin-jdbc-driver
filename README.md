@@ -16,13 +16,21 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 ## 使い方
 
-### 1. JAR をビルドする
+### 1. JAR を入手する
+
+[Releases](https://github.com/thinkAmi/d1-kotlin-jdbc/releases) から最新リリースの
+`d1-kotlin-jdbc-driver-<version>-all.jar` をダウンロードします。
+
+自分でビルドする場合:
 
 ```bash
 ./gradlew shadowJar
 ```
 
 `build/libs/d1-kotlin-jdbc-driver-<version>-all.jar` ができます。
+
+新しいバージョンに更新するときは、新しい JAR をダウンロードし、DataGrip の
+**Driver Files** で古い JAR と差し替えてください（登録済みデータソースはそのまま使えます）。
 
 ### 2. DataGrip にドライバーを登録する
 
@@ -113,6 +121,17 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 スキップされます。
 
 設計の全体像は [PLAN.md](PLAN.md) を参照してください。
+
+### リリース手順
+
+`build.gradle.kts` の `version` を上げて main へ push すると、CI（release.yml）が
+テストとビルドを行い、shaded JAR を添付した **draft release** を作成します
+（タグ `v<version>` が既に存在するバージョンでは何もしません）。draft の内容を
+確認して GitHub UI で publish するとタグが作られ、リリースが確定します。
+
+本リポジトリは immutable release を有効にしているため、publish 後のタグと
+アセットは変更・削除できません。リリースに問題が見つかった場合は、バージョンを
+上げて新しいリリースを作り直します（publish 前の draft はいつでも破棄できます）。
 
 ## ライセンス
 
