@@ -48,7 +48,7 @@
 
 - [x] 7.1 `.github/workflows/ci.yml` を作成: JDK 21（Temurin）+ setup-gradle、`./gradlew test` → `./gradlew shadowJar` + relocation 検証。シークレット参照が無いことを確認
 - [x] 7.2 トークン無し環境相当で CI と同じコマンド列をローカル実行し、統合テストがスキップされて緑になることを確認（`env -u CLOUDFLARE_API_TOKEN ./gradlew test` 等）
-- [ ] 7.3 ユーザーへ push を依頼し、GitHub Actions の初回実行が緑になることを確認（完了ゲート前半）
+- [x] 7.3 ユーザーへ push を依頼し、GitHub Actions の初回実行が緑になることを確認（完了ゲート前半）
 
 ## 8. シードスクリプトと README
 
@@ -61,7 +61,7 @@
 - [x] 9.1 `./gradlew shadowJar` + relocation 検証を実行し、配布 JAR をホストから参照できる状態にする
 - [x] 9.2 ユーザーに DataGrip 目視確認を依頼: スキーマツリー（テーブル・列・外部キー・`_cf_*` 非表示）・シードデータのグリッド表示と編集。イントロスペクションが `0A000` 等で落ちる場合はログから不足メソッド / PRAGMA を特定して修正し再依頼
 - [x] 9.3 目視確認で観察した「グリッド Submit が executeBatch() を使うか」（design Open Question 3）と PRAGMA 静的応答表の最終リストを PLAN.md §7 へ追記
-- [ ] 9.4 完了ゲート（CI 緑 + DataGrip 目視確認）の充足を確認し、archive の準備として結果をまとめる
+- [x] 9.4 完了ゲート（CI 緑 + DataGrip 目視確認）の充足を確認し、archive の準備として結果をまとめる
 
 ## 10. DBMS 自己申告の SQLite への変更（グリッド編集の成立・実験で承認済み）
 

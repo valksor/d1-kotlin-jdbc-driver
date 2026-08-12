@@ -326,3 +326,17 @@ SQLite として認識させようとしている（狙いは本 change の複�
    統合テストで確認済み。代替経路は不要
 3. DataGrip のグリッド Submit が `executeBatch()` を使うか — 目視確認で観察し、
    結果を PLAN.md §7 に追記する（change C の実装には影響しない。観察のみ）
+
+## 完了ゲートの充足（2026-08-12）
+
+PLAN.md §3 の change C 完了ゲート「CI 緑 + ユーザーの DataGrip 目視確認」を両方満たした。
+
+- **CI 緑**: GitHub Actions（thinkAmi/d1-kotlin-jdbc-driver）の初回実行が success。
+  シークレット無しでユニットテスト + PBT（350 件超）→ shadowJar + relocation /
+  サービス登録検証まで通過。統合テストは enabledIf により自動スキップ
+- **DataGrip 目視確認**: Test Connection（DBMS: SQLite 3.45.1 / Driver: Cloudflare D1
+  JDBC Driver for JetBrains IDEs 0.0.3）、スキーマツリー（テーブル・ビュー・列・
+  主キー・外部キー・自己参照 FK・`_cf_*` と `sqlite_*` の非表示）、シードデータの
+  グリッド表示、グリッド編集の Submit（単一セル・複数行・複数列）をユーザーが確認
+- ローカルは push 時に再署名された歴史（tree 一致を確認のうえ origin に整列）
+
