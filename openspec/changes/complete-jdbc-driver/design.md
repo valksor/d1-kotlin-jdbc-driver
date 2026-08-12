@@ -214,6 +214,14 @@ DML 生成・イントロスペクションとも SQLite 用になる。README �
 DataGrip のバージョンアップによる挙動変更ではない。グリッド編集の成立は
 参考実装が解決しなかった領域である。
 
+関連: isaac-mcfadyen 版の未マージ PR #7（2.0 ブランチ）は、product name を
+"SQLite"・product version を固定値で返す「実行時に SQLite を騙る」方式で DataGrip に
+SQLite として認識させようとしている（狙いは本 change の複製方式と同じ
+「DBMS 種別を SQLITE にする」こと）。ただし同ブランチの README でもグリッド編集
+非対応の Known issues は残っており、改善の主張・検証は無い。本 change は自己申告の
+正直さ（DBMS 名 = Cloudflare D1）を保てる複製方式を採る。複製方式で不足した場合の
+次の実験候補として記録しておく（採る場合は spec の変更としてレビューを要する）。
+
 これに伴い SQLite 用イントロスペクタが発行する問い合わせを実 D1 で実測し、
 静的応答表を拡張した（応答を複数列・複数行対応に一般化）:
 
