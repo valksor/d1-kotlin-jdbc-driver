@@ -329,8 +329,8 @@ open class D1Statement internal constructor(
     private fun interceptPragma(sql: String, params: List<JsonValue>): D1ResultSet? {
         if (params.isNotEmpty()) return null
         val name = SqlClassifier.pragmaName(sql) ?: return null
-        val rows = PragmaResponses.staticResponse(name) ?: return null
-        return D1ResultSet.local(listOf(name), rows.map { listOf(it) }, this)
+        val response = PragmaResponses.staticResponse(name) ?: return null
+        return D1ResultSet.local(response.columns, response.rows, this)
     }
 
     protected fun requireSql(sql: String?): String =

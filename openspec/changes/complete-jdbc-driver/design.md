@@ -193,11 +193,28 @@ rollback が成功し、利用者には本来の DML エラーがそのまま見
 D1 に拒否される事象を確認した。DBMS 不明（Generic 方言）のまま使うと DataGrip は
 `AS` 無しのテーブル別名付き UPDATE（`UPDATE main.<table> t SET t.<col> = ...`）を
 生成するが、SQLite の UPDATE 構文は別名に `AS` を必須とするため構文エラーになる。
-ホストが生成する SQL をドライバーで書き換えることはしない（方針）。対応は
-**ドライバー設定の Options タブで Dialect に SQLite を選ぶ**ことで、README の
-セットアップ手順に明記した。あわせて観察: 単一セル変更の Submit は
-`PreparedStatement.executeUpdate()` で送られる（`executeBatch()` ではない。
-Open Question 3 の部分回答。複数行変更時の挙動は目視確認で引き続き観察）。
+ホストが生成する SQL をドライバーで書き換えることはしない（方針）。
+あわせて観察: 単一セル変更の Submit は `PreparedStatement.executeUpdate()` で
+送られる（`executeBatch()` ではない。Open Question 3 の部分回答。複数行変更時の
+挙動は目視確認で引き続き観察）。
+
+**追補 4（同日）**: 当初の対応案「ドライバー設定の Options タブで Dialect に SQLite を
+選ぶ」は**効かないことが実機で判明**した。Dialect 設定はエディタの補完・ハイライトに
+しか作用せず、データエディタの DML 生成は「DataGrip がそのドライバーをどの DBMS
+種別として扱うか」で決まる（カスタムドライバーは常に不明 = 汎用生成。JetBrains の
+サポートフォーラムに同一事例あり: basic support の Mimer SQL で同じ別名付き UPDATE が
+拒否される）。正しい対応は **DataGrip 同梱の SQLite ドライバーを複製して Driver Files を
+本ドライバーの JAR に差し替える**こと。複製ドライバーは DBMS 種別 SQLITE を引き継ぐため、
+DML 生成・イントロスペクションとも SQLite 用になる。README の手順を書き換えた。
+
+これに伴い SQLite 用イントロスペクタが発行する問い合わせを実 D1 で実測し、
+静的応答表を拡張した（応答を複数列・複数行対応に一般化）:
+
+- D1 が受理: `table_xinfo` / `index_info` / `index_xinfo` / `sqlite_master` の
+  `sql` 列（DDL 原文）/ `rowid` 参照
+- D1 が拒否 → 静的応答に追加: `database_list`（main の 1 件）/ `collation_list`
+  （BINARY・NOCASE・RTRIM）/ `function_list`（空）/ `module_list`（空）/
+  `freelist_count`（0）
 
 ### 5. 生成キー: 実行時にスナップショット
 

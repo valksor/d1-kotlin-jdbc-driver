@@ -267,6 +267,31 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
+        test("SQLite イントロスペクタが使う列挙系 PRAGMA も静的応答する") {
+            withServer { server, connection ->
+                val statement = connection.createStatement()
+
+                // database_list: 常に main の 1 件。
+                val databases = statement.executeQuery("PRAGMA database_list")
+                databases.next() shouldBe true
+                databases.getInt("seq") shouldBe 0
+                databases.getString("name") shouldBe "main"
+                databases.next() shouldBe false
+
+                // collation_list: SQLite 組み込みの既定照合順序。
+                val collations = statement.executeQuery("PRAGMA collation_list")
+                val names = buildList { while (collations.next()) add(collations.getString("name")) }
+                names shouldBe listOf("BINARY", "NOCASE", "RTRIM")
+
+                // 空で応じるものも列構成は返す。
+                val functions = statement.executeQuery("PRAGMA function_list")
+                functions.next() shouldBe false
+                functions.metaData.getColumnName(1) shouldBe "name"
+
+                server.requestCount shouldBe 0
+            }
+        }
+
         test("閉じた文では横取り対象の PRAGMA も実行できない") {
             withServer { _, connection ->
                 val statement = connection.createStatement()

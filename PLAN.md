@@ -268,8 +268,17 @@ src/main/kotlin/<自パッケージ>/
     `recursive_triggers` / `table_info` / `foreign_key_list` / `index_list` / `table_list`。
     `journal_mode` / `encoding` / `locking_mode` / `auto_vacuum` / `synchronous` /
     `temp_store` / `busy_timeout` / `cache_size` / `user_version` / `schema_version` /
-    `application_id` / `max_page_count` は `SQLITE_AUTH` で拒否される
-    → 静的応答表は「拒否されるものだけ」に絞った
+    `application_id` / `max_page_count` / `database_list` / `collation_list` /
+    `function_list` / `module_list` / `freelist_count` は `SQLITE_AUTH` で拒否される
+    → 静的応答表は「拒否されるものだけ」に絞った（`table_xinfo` / `index_info` /
+    `index_xinfo` は受理される）
+  - **DataGrip のグリッド DML 生成は DBMS 種別で決まり、Dialect 設定では変わらない**
+    （実機・2026-08-12）: カスタムドライバーは DBMS 不明扱いになり、SQLite が拒否する
+    `AS` 無しテーブル別名付き UPDATE が生成される。ドライバー設定の Options →
+    Dialect は補完・ハイライト用で DML 生成に効かない。**同梱 SQLite ドライバーを
+    複製して Driver Files を本ドライバーの JAR に差し替える**のが正しいセットアップ
+    （README に手順を記載）。グリッド Submit の単一セル変更は
+    `PreparedStatement.executeUpdate()` で送られる（executeBatch ではない）
   - **名前空間を申告しないとスキーマツリーが出ない**（DataGrip 実機・2026-08-12）:
     Test Connection は緑でも、`getCatalogs()` / `getSchemas()` がともに空だと DataGrip は
     テーブルをぶら下げるノードを作れず、`getTables` を呼ばないままツリーが空になる

@@ -26,14 +26,19 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 ### 2. DataGrip にドライバーを登録する
 
-1. **File → Data Sources and Drivers → Drivers** で `+` を押して新しいドライバーを作る
-2. **Driver Files** に上記の JAR を追加する（`META-INF/services` 登録済みなので
-   Driver class は自動検出されます）
-3. **URL templates** に `jdbc:cloudflare:d1://{database}` を登録する
-4. **Options タブの Dialect で `SQLite` を選ぶ（重要）**。D1 は SQLite 文法です。
-   未設定（Generic）のままだと、グリッド編集の Submit などで DataGrip が汎用方言の
-   SQL（`AS` 無しのテーブル別名付き UPDATE など）を生成し、D1 に構文エラーで
-   拒否されます
+**同梱の SQLite ドライバーを複製して、この JAR に差し替えてください。** ゼロから
+カスタムドライバーを作ると DataGrip は DBMS 種別を「不明」として扱い、グリッド編集の
+Submit などで汎用方言の SQL（`AS` 無しのテーブル別名付き UPDATE など）を生成して、
+D1（SQLite 文法）に構文エラーで拒否されます。Options タブの Dialect 設定は
+エディタの補完・ハイライトにしか効かず、生成される DML は変わりません。
+SQLite ドライバーの複製なら、DML 生成もイントロスペクションも SQLite 用になります。
+
+1. **File → Data Sources and Drivers → Drivers** で一覧から **SQLite** を選び、
+   右クリック → **Duplicate** で複製する（名前は「Cloudflare D1」などに変更）
+2. 複製したドライバーの **Driver Files** から同梱の SQLite 用 JAR を外し、
+   上記の JAR を追加する（`META-INF/services` 登録済みなので Driver class
+   `dev.thinkami.d1jdbc.D1Driver` は自動検出されます）
+3. **URL templates** に `jdbc:cloudflare:d1://{database}` を追加する
 
 ### 3. データソースを作る
 
