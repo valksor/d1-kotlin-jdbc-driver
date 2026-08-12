@@ -45,6 +45,11 @@ context: |
      実 DB は d1-jdbc-driver-test（使い捨て可）。テーブルは it_ プレフィックスで
      setup/teardown。DataGrip 目視確認用データはシードスクリプトとしてコミット
 
+  ## README の二言語運用
+  正本は README_JA.md（日本語）。README.md（英語）はその全文翻訳で、直接編集しない。
+  README_JA.md を変更したら同じ作業単位の中で README.md を全文再翻訳して同期する。
+  英語はできる限り平易に。ただし平易さで意味が損なわれる場合は正確さを優先する。
+
   ## change 構成（3 分割・PLAN.md §3）
   A=基盤（Gradle 骨格+JSON パーサ+D1HttpClient）→ B=JDBC 縦一本（URL 仕様の design 含む、
   ゲート=実 D1 SELECT）→ C=完成（DatabaseMetaData+PreparedStatement+CI、
