@@ -7,6 +7,7 @@ import dev.thinkami.d1jdbc.internal.D1HttpClient
 import dev.thinkami.d1jdbc.internal.D1QueryResult
 import dev.thinkami.d1jdbc.internal.JsonValue
 import dev.thinkami.d1jdbc.internal.SchemaCache
+import dev.thinkami.d1jdbc.internal.SqlClassifier
 import dev.thinkami.d1jdbc.internal.UnsupportedConnection
 import java.sql.Connection
 import java.sql.DatabaseMetaData
@@ -38,6 +39,15 @@ class D1Connection internal constructor(
      * （D1 に対話的トランザクションが無く、各文は送信時点で確定するため）。
      */
     private var autoCommitEnabled = true
+
+    /**
+     * 自動コミット無効化中に、書き込みの可能性がある文を実行したかどうか。
+     *
+     * ホストが「トランザクション中」とみなしている区間に確定してしまった効果が
+     * あるかを表し、[rollback] が正直に成功できるか（取り消すべきものが無いか）の
+     * 判定に使う。commit と setAutoCommit の呼び出しで区間が締まるたびにリセットする。
+     */
+    private var writesInManualMode = false
 
     /** この接続が開いた文。接続を閉じるときにまとめて閉じる。 */
     private val statements = mutableListOf<D1Statement>()
@@ -250,6 +260,9 @@ class D1Connection internal constructor(
     override fun setAutoCommit(autoCommit: Boolean) {
         requireOpen()
         autoCommitEnabled = autoCommit
+        // JDBC の契約どおり、モードの切り替えは進行中のトランザクションを確定させる
+        // （実際には各文が実行時点で確定済みなので、この確定は常に真）。
+        writesInManualMode = false
     }
 
     override fun getAutoCommit(): Boolean {
@@ -266,20 +279,31 @@ class D1Connection internal constructor(
         if (autoCommitEnabled) {
             throw SQLException("自動コミット中は commit を呼べません（JDBC の契約）", "25000")
         }
+        writesInManualMode = false
     }
 
     /**
-     * ロールバックだけは成功させない。D1 に対話的トランザクションが無い以上、
-     * 実行済みの文の効果は取り消せておらず、成功を装うと「変更が戻った」という
-     * 誤解をホストと利用者に与えるため（change B から一貫して守っている唯一の線）。
+     * ロールバックは「取り消すべき書き込みが無いときだけ」成功する。
+     *
+     * JetBrains IDE のグリッド Submit は、トランザクション開始直後（DML を送る前）に
+     * セッションを綺麗にするための防御的な rollback を無条件に呼ぶ（実機で確認・2026-08-12）。
+     * ここで常に例外にすると Submit 自体が成立しない。何も書き込んでいない区間の
+     * rollback は文字どおり何も取り消さないので、成功させても嘘にならない。
+     *
+     * 一方、書き込みの可能性がある文を実行した後の rollback は成功させない。
+     * D1 に対話的トランザクションが無い以上その効果は取り消せておらず、成功を装うと
+     * 「変更が戻った」という誤解をホストと利用者に与えるため
+     * （change B から一貫して守っている唯一の線）。
      */
     override fun rollback() {
         requireOpen()
-        throw SQLFeatureNotSupportedException(
-            "D1 はトランザクションを持たないため rollback できません。" +
-                "この接続で実行済みの文の効果は取り消されず、残っています",
-            "0A000",
-        )
+        if (writesInManualMode) {
+            throw SQLFeatureNotSupportedException(
+                "D1 はトランザクションを持たないため rollback できません。" +
+                    "この接続で実行済みの文の効果は取り消されず、残っています",
+                "0A000",
+            )
+        }
     }
 
     /**
@@ -325,7 +349,16 @@ class D1Connection internal constructor(
         }
 
         return when (result) {
-            is D1QueryResult.Success -> result
+            is D1QueryResult.Success -> {
+                // ホストが「トランザクション中」とみなす区間に確定した効果を記録する
+                // （rollback が正直に成功できるかの判定材料。読み取りと PRAGMA は
+                // 取り消すべき効果を持たないため数えない）。
+                if (!autoCommitEnabled && SqlClassifier.pragmaName(sql) == null && !SqlClassifier.isReadOnly(sql)) {
+                    writesInManualMode = true
+                }
+                result
+            }
+
             is D1QueryResult.Failure -> throw D1Exceptions.of(result)
         }
     }

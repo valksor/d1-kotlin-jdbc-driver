@@ -166,13 +166,15 @@ class D1ConnectionTest : FunSpec({
         }
 
         test("グリッド Submit と同じ呼び出し列がすべて成功する") {
-            // JetBrains IDE のグリッド編集は Tx モードや変更件数に関わらずこの経路を使う
+            // JetBrains IDE のグリッド編集は Tx モードや変更件数に関わらずこの経路を使い、
+            // トランザクション開始直後に防御的な rollback を無条件に呼ぶ
             // （実機で確認・2026-08-12）。拒否するとグリッド編集そのものが使えない。
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
 
                 connection.autoCommit = false
                 connection.autoCommit shouldBe false
+                connection.rollback()
                 connection.createStatement().executeUpdate("UPDATE t SET a = 1")
                 connection.commit()
                 connection.autoCommit = true
@@ -209,14 +211,48 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("rollback は常に 0A000 で、取り消せないことを伝える") {
-            withServer { _, connection ->
+        test("何も書き込んでいなければ rollback は無操作で成功する") {
+            withServer { server, connection ->
                 connection.autoCommit = false
+
+                // 取り消すべきものが無い rollback は「何も取り消さない」が真なので成功させる。
+                connection.rollback()
+
+                server.requestCount shouldBe 0
+            }
+        }
+
+        test("読み取りだけなら rollback は成功する") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                connection.autoCommit = false
+                connection.createStatement().executeQuery("SELECT 1")
+
+                connection.rollback()
+            }
+        }
+
+        test("書き込みの後の rollback は 0A000 で、取り消せないことを伝える") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                connection.autoCommit = false
+                connection.createStatement().executeUpdate("UPDATE t SET a = 1")
 
                 val ex = shouldThrow<SQLFeatureNotSupportedException> { connection.rollback() }
 
                 ex.sqlState shouldBe "0A000"
                 ex.message!! shouldContain "取り消され"
+            }
+        }
+
+        test("commit で区間が締まれば、その後の rollback は成功する") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                connection.autoCommit = false
+                connection.createStatement().executeUpdate("UPDATE t SET a = 1")
+                connection.commit()
+
+                connection.rollback()
             }
         }
     }

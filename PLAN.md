@@ -280,9 +280,12 @@ src/main/kotlin/<自パッケージ>/
     呼ぶ。`supportsTransactions()` = false の申告は見ず、回避する IDE 側の設定も無い。
     change B の「無効化は拒否」仕様のままではグリッド編集が成立しないため、
     **受理する仕様へ変更**（レビュー済み決定の変更・ユーザー承認済み）。
-    commit は無操作で成功（各文は送信時点で確定済みなので嘘にならない）、
-    **rollback だけは常に例外**にして「取り消せるふり」をしない線を守る
-    （change C design.md D4-2 / `jdbc-driver-connection` の MODIFIED 要件） `Connection` の `getCatalog` / `getSchema` /
+    commit は無操作で成功（各文は送信時点で確定済みなので嘘にならない）。
+    さらに **Submit はトランザクション開始直後（DML 前）に防御的な rollback も
+    無条件に呼ぶ**（スタックトレースで確定）ため、rollback は「無効化中に書き込みを
+    実行した後だけ例外」に精緻化した（取り消すべきものが無い rollback は
+    「何も取り消さない」が真なので成功させる。change C design.md D4-2 /
+    `jdbc-driver-connection` の MODIFIED 要件） `Connection` の `getCatalog` / `getSchema` /
     隔離水準 / カーソル保持、`Statement` の `setFetchSize` / `setMaxRows` /
     `setQueryTimeout` / 種別申告、`ResultSet` の `getRow` / `isBeforeFirst` /
     `getType`、`ResultSetMetaData` の型申告 18 種がすべて未実装だった。
