@@ -10,11 +10,11 @@
 
 ## 2. リポジトリ設定（ユーザーの手動操作・GitHub UI）
 
-- [ ] 2.1 リポジトリ設定で immutable release を有効化する（Settings → Releases。マージ前に実施 — design D8 / Migration Plan 2）
+- [x] 2.1 リポジトリ設定で immutable release を有効化する（Settings → Releases。マージ前に実施 — design D8 / Migration Plan 2）— 2026-08-12 確認: publish 済みリリースが API で `immutable: true`
 
 ## 3. 実地検証（完了ゲート。main マージ後）
 
 - [x] 3.1 feature ブランチを main へマージし（push はユーザー）、release.yml が起動して draft release `v0.0.3` が作成されることを確認する（検証: draft に `d1-kotlin-jdbc-driver-0.0.3-all.jar` が 1 個添付・対象 SHA が マージ後の main 先頭・タグはまだ存在しない）— 2026-08-12 確認: run 31578889541 success・draft 作成・タグ無し
-- [ ] 3.2 draft `v0.0.3` をユーザーが publish し、タグ `v0.0.3` が作成されること・immutable として凍結される（アセット差し替え等が拒否される）ことを確認する
+- [x] 3.2 draft `v0.0.3` をユーザーが publish し、タグ `v0.0.3` が作成されること・immutable として凍結される（アセット差し替え等が拒否される）ことを確認する — 2026-08-12 確認: タグ = main 先頭 `7f01b0c8`・`immutable: true`・アセット 1 個。push による draft 再作成経路（run 31596104387）もこの過程で検証済み
 - [ ] 3.3 publish 後の main への通常 push（バージョン据え置き）でワークフローがリリース処理なしで成功終了することを確認する（spec「バージョン未変更の push」シナリオの実地確認。3.4 のバージョン変更 commit より前に確認できる push があればそれで代用可）
 - [x] 3.4 初回リリースのバージョンを確定する — 当初計画では 0.1.0 へ上げ直す予定だったが、0.0.3 の試行が問題なく成功したため **0.1.0 への引き上げは行わず 0.0.3 を初回リリースとする**（ユーザー判断・2026-08-12。design D7 を改訂済み）
