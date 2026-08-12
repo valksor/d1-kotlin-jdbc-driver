@@ -233,9 +233,20 @@ src/main/kotlin/<自パッケージ>/
 
 - jvmTarget の具体値: DataGrip の JBR バージョンを確認して確定（§1）
 - クエリパラメータ候補の洗い出し内容: change B の design.md 内で整理（§4-4）
-- REST `/query` の複数文 1 リクエストの原子性検証と `executeBatch()` への写像:
-  change C のバッチ設計時に実 D1 で実験して判断（詳細は change B の design.md
-  Open Questions。DataGrip の Submit が `executeBatch()` を使うかの観察も含む）
+- REST `/query` の複数文 1 リクエストの挙動: **実 D1 で実測済み（2026-08-12）**。
+  change C のバッチ設計はこの結果を前提にする
+  - **原子的**: 途中の文が失敗（制約違反・構文エラーとも）すると先行文もロールバック
+    される。Workers の `batch()` と同じ暗黙トランザクション
+  - 成功時は `result[]` が文ごとに 1 要素（各自の `meta.changes` / `last_row_id` 付き）
+    → `executeBatch()` の `int[]` に素直に写像できる。SELECT を混ぜるとその文の
+    `results` に行が返る
+  - 失敗時は `result[]` が空・`errors[]` にエラー 1 件。どの文で失敗したかの
+    インデックスは返らない
+  - **パラメータ + 複数文は API が拒否**（code 7400「params with multiple statements
+    is not supported」）→ 複数文 1 リクエストへの写像は素の `Statement.executeBatch()`
+    のみ可能。`PreparedStatement` のバッチはリクエスト分割（非原子的）か別手段が必要
+  - 残る観察事項: DataGrip のグリッド Submit が `executeBatch()` を使うか（change C の
+    DataGrip 目視確認で観察）
 
 ## 8. 参考リンク
 
