@@ -1,4 +1,4 @@
-# d1-kotlin-jdbc
+# d1-kotlin-jdbc-driver
 
 Cloudflare D1 を JetBrains IDE の Database Tools から扱うための、Kotlin 製 JDBC ドライバー。
 
@@ -22,7 +22,7 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 ./gradlew shadowJar
 ```
 
-`build/libs/d1-kotlin-jdbc-<version>-all.jar` ができます。
+`build/libs/d1-kotlin-jdbc-driver-<version>-all.jar` ができます。
 
 ### 2. DataGrip にドライバーを登録する
 

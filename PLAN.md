@@ -23,7 +23,7 @@ Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotl
 | 統合テスト用 D1 | データベース名 `d1-jdbc-driver-test`（統合テスト専用 Cloudflare アカウント内に作成済み） |
 | 開発プロセス | OpenSpec（Fission-AI/openspec）によるスペック駆動 |
 | サポート範囲 | JetBrains IDE の Database Tools（DataGrip、IntelliJ IDEA Ultimate 等）からの利用のみをサポート対象とする。アプリケーション組み込み等、他の JDBC ホストでの動作は保証しない。Cloudflare Workers は Java 実行環境を持たないため利用経路として考慮しない（2026-08 調査済み） |
-| 名前の方針 | リポジトリ名・成果物名は汎用の `d1-kotlin-jdbc` のまま（`rootProject.name` に設定し JAR 名の元とする）。サポート範囲は名前ではなく README と `getDriverName()` で明示する |
+| 名前の方針 | リポジトリ名・成果物名は `d1-kotlin-jdbc-driver`（2026-08-12 改名。`rootProject.name` に設定し JAR 名の元とする）。サポート範囲は名前ではなく README と `getDriverName()` で明示する。ローカルフォルダは `/workspaces/d1-kotlin-jdbc` のまま（devcontainer の volume / SSH 設定を維持するため） |
 | バージョン運用 | リリースまでは **0.0.x 系**を検証ビルドごとに単調増加させる（同名 JAR の差し替えは DataGrip に反映されないことがあるため、番号 = JAR 名を毎回変えて古いビルドの誤使用を防ぐ）。**リリース可能かの判断はユーザーが行い、その時点で 0.1.0 に引き上げる**（2026-08-12 決定。初期の 0.1/0.2 はリリース前の作業番号で欠番扱い） |
 
 ### 「ゼロ依存」の定義

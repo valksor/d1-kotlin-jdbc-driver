@@ -1,1 +1,1 @@
-rootProject.name = "d1-kotlin-jdbc"
+rootProject.name = "d1-kotlin-jdbc-driver"
