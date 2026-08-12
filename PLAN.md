@@ -247,6 +247,17 @@ src/main/kotlin/<自パッケージ>/
     のみ可能。`PreparedStatement` のバッチはリクエスト分割（非原子的）か別手段が必要
   - 残る観察事項: DataGrip のグリッド Submit が `executeBatch()` を使うか（change C の
     DataGrip 目視確認で観察）
+- DataGrip 実機スモーク: **実施済み・Test Connection 緑（2026-08-12）**。change B の
+  shaded JAR を Custom JAR 登録し、Driver class 自動検出・URL パース・認証・
+  `isValid()`（SELECT 1）まで実機で確認できた
+  - 判明した点: Test Connection は `Connection.getWarnings()` を呼び、`0A000` だと
+    そこで Failed になる → warnings 3 種（Connection / Statement / ResultSet）を
+    「null を返す」に修正済み。一方 `getMetaData()` の `0A000` は許容され
+    「DBMS: UNKNOWN (no ver.)」表示で続行される（change C で解消される見込み）
+  - **change C への申し送り**: warnings チェーンが常に空である挙動は main spec に
+    未記載。change C の `jdbc-driver-connection` delta spec に要件として追加すること
+  - change C の DataGrip 目視確認は接続確認をやり直す必要はなく、スキーマツリー
+    （テーブル一覧・外部キー・`_cf_*` 非表示）とグリッド編集の検証に集中してよい
 
 ## 8. 参考リンク
 
