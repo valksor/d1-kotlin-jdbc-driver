@@ -128,6 +128,34 @@ D1 が答えられるものを横取りすると実際の設定と食い違う�
 原子的にできるが、「バインド値を SQL に埋め込まない」（jdbc-prepared-statement delta の
 MUST NOT・インジェクション防止）に反するため採らない。非原子的である旨は README にも書く。
 
+### 4-2. setAutoCommit(false) の受理【DataGrip 実機で判明・2026-08-12】
+
+change B は「自動コミットの無効化は拒否する（rollback で戻せると誤解させない）」と
+決めていたが（change B design.md D5・レビュー承認済み）、DataGrip の目視確認で
+**グリッド編集の Submit が成立しない**ことが判明し、受理へ変更した（ユーザー承認済み）。
+
+実測で分かった DataGrip の挙動:
+
+- グリッドの Submit は、ツールバーの Tx モードが **Auto でも**、変更が **1 セルでも**、
+  無条件に `setAutoCommit(false)` → DML → `commit()` の呼び出し列を使う
+- `DatabaseMetaData.supportsTransactions()` = false の申告は参照されない
+- これを回避する IDE 側の設定は無い（Tx ドロップダウン / データソース Options の
+  Transaction control / Settings の Submit changes immediately いずれも呼び出し列を
+  変えない。JetBrains 公式ドキュメントにもこの JDBC レベルの挙動は明記されていない）
+
+変更後の線引き — 「嘘になるかどうか」で切る:
+
+| 呼び出し | 挙動 | 理由 |
+| --- | --- | --- |
+| `setAutoCommit(false)` | 受理（状態を覚えるだけ） | 拒否するとグリッド編集が使えない |
+| 実行 | 従来どおり各文が送信時点で確定 | D1 に対話的トランザクションは無い |
+| `commit()`（無効化中） | 無操作で成功 | 「すべて確定済み」は文字どおり真で、嘘にならない |
+| `rollback()` | **常に例外**（効果が残っている旨をメッセージに含める） | 成功させると「戻った」という嘘になる。ここが change B から守り続ける唯一の線 |
+
+**代替案**: rollback も無操作で成功させれば IDE のエラーは完全に消えるが、Submit 失敗時に
+「変更が戻った」とホストと利用者の双方に誤解させるため採らない（change B が拒否仕様を
+選んだ理由そのもの）。
+
 ### 5. 生成キー: 実行時にスナップショット
 
 更新実行の完了時に `meta.last_row_id` を文へ記録し、`getGeneratedKeys()` は

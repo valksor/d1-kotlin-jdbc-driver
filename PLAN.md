@@ -275,7 +275,14 @@ src/main/kotlin/<自パッケージ>/
     テーブルをぶら下げるノードを作れず、`getTables` を呼ばないままツリーが空になる
     → 単一スキーマ `main` を申告し、各列挙行の `TABLE_SCHEM` も `main` にした
     （change C design.md D1-2）
-  - **メタデータ以外にも 0A000 の穴があった**: `Connection` の `getCatalog` / `getSchema` /
+  - **DataGrip のグリッド Submit は常にトランザクションで包む**（実機・2026-08-12）:
+    Tx: Auto でも 1 セルの変更でも、無条件に `setAutoCommit(false)` → DML → `commit()` を
+    呼ぶ。`supportsTransactions()` = false の申告は見ず、回避する IDE 側の設定も無い。
+    change B の「無効化は拒否」仕様のままではグリッド編集が成立しないため、
+    **受理する仕様へ変更**（レビュー済み決定の変更・ユーザー承認済み）。
+    commit は無操作で成功（各文は送信時点で確定済みなので嘘にならない）、
+    **rollback だけは常に例外**にして「取り消せるふり」をしない線を守る
+    （change C design.md D4-2 / `jdbc-driver-connection` の MODIFIED 要件） `Connection` の `getCatalog` / `getSchema` /
     隔離水準 / カーソル保持、`Statement` の `setFetchSize` / `setMaxRows` /
     `setQueryTimeout` / 種別申告、`ResultSet` の `getRow` / `isBeforeFirst` /
     `getType`、`ResultSetMetaData` の型申告 18 種がすべて未実装だった。

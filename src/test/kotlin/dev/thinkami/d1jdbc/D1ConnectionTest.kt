@@ -159,34 +159,64 @@ class D1ConnectionTest : FunSpec({
     }
 
     context("トランザクション制御") {
-        test("常に自動コミット") {
+        test("既定は自動コミット") {
             withServer { _, connection ->
                 connection.autoCommit shouldBe true
             }
         }
 
-        test("自動コミットの無効化は 0A000 で、設定は変わらない") {
-            withServer { _, connection ->
-                val ex = shouldThrow<SQLFeatureNotSupportedException> { connection.autoCommit = false }
+        test("グリッド Submit と同じ呼び出し列がすべて成功する") {
+            // JetBrains IDE のグリッド編集は Tx モードや変更件数に関わらずこの経路を使う
+            // （実機で確認・2026-08-12）。拒否するとグリッド編集そのものが使えない。
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
 
-                ex.sqlState shouldBe "0A000"
-                ex.message!! shouldContain "setAutoCommit"
-                connection.autoCommit shouldBe true
-            }
-        }
-
-        test("自動コミットを true にするのは無操作で成功する") {
-            withServer { _, connection ->
+                connection.autoCommit = false
+                connection.autoCommit shouldBe false
+                connection.createStatement().executeUpdate("UPDATE t SET a = 1")
+                connection.commit()
                 connection.autoCommit = true
 
                 connection.autoCommit shouldBe true
             }
         }
 
-        test("commit と rollback は 0A000") {
+        test("無効化中でも各文は即時に送信される") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                connection.autoCommit = false
+
+                connection.createStatement().executeUpdate("UPDATE t SET a = 1")
+
+                // commit を待たず送信済み = 実行はあくまで自動コミットのまま。
+                server.requestCount shouldBe 1
+            }
+        }
+
+        test("無効化中の commit は無操作で成功し、リクエストを送らない") {
+            withServer { server, connection ->
+                connection.autoCommit = false
+
+                connection.commit()
+
+                server.requestCount shouldBe 0
+            }
+        }
+
+        test("自動コミット中の commit は例外（JDBC の契約）") {
             withServer { _, connection ->
-                shouldThrow<SQLFeatureNotSupportedException> { connection.commit() }.sqlState shouldBe "0A000"
-                shouldThrow<SQLFeatureNotSupportedException> { connection.rollback() }.sqlState shouldBe "0A000"
+                shouldThrow<SQLException> { connection.commit() }
+            }
+        }
+
+        test("rollback は常に 0A000 で、取り消せないことを伝える") {
+            withServer { _, connection ->
+                connection.autoCommit = false
+
+                val ex = shouldThrow<SQLFeatureNotSupportedException> { connection.rollback() }
+
+                ex.sqlState shouldBe "0A000"
+                ex.message!! shouldContain "取り消され"
             }
         }
     }

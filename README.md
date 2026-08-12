@@ -63,8 +63,11 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 できないこと:
 
-- 明示的なトランザクション（`setAutoCommit(false)` / `commit` / `rollback`）。
-  D1 の HTTP API に対話的トランザクションが無いため、接続は常に自動コミットです
+- **トランザクションによる取り消し（rollback）**。D1 の HTTP API に対話的トランザクションが
+  無いため、各文は実行された時点で確定します。`setAutoCommit(false)` と `commit()` は
+  互換性のために受け付けますが（DataGrip のグリッド編集の Submit が無条件に呼ぶため）、
+  原子性は生じず、**`rollback()` は常に失敗して「実行済みの文の効果は残っている」ことを
+  伝えます**。グリッド編集の Submit が途中で失敗した場合、成功済みの変更は戻りません
 - BLOB / 日付時刻型の専用アクセサ、索引の列挙（`getIndexInfo` は空を返します）
 - DBMS バージョンの表示。D1 は `sqlite_version()` を拒否するため `unknown` になります
 

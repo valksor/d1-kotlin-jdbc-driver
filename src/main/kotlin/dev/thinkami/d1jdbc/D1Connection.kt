@@ -13,6 +13,7 @@ import java.sql.DatabaseMetaData
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
+import java.sql.SQLFeatureNotSupportedException
 import java.sql.Statement
 
 /**
@@ -31,6 +32,12 @@ class D1Connection internal constructor(
 ) : Connection by UnsupportedConnection {
 
     private var closed = false
+
+    /**
+     * setAutoCommit で設定された値の記録。実行の挙動には影響しない
+     * （D1 に対話的トランザクションが無く、各文は送信時点で確定するため）。
+     */
+    private var autoCommitEnabled = true
 
     /** この接続が開いた文。接続を閉じるときにまとめて閉じる。 */
     private val statements = mutableListOf<D1Statement>()
@@ -218,13 +225,51 @@ class D1Connection internal constructor(
         }
     }
 
-    /** D1 にトランザクションは無いので、常に自動コミット（change B design.md D5）。 */
-    override fun getAutoCommit(): Boolean = true
-
+    /**
+     * 自動コミットの無効化は「受理するが、実行は変えない」。
+     *
+     * change B では拒否する仕様だったが、JetBrains IDE のグリッド編集（Submit）は
+     * トランザクションモードの設定（Tx: Auto）や変更件数（1 セルでも）に関わらず、
+     * 無条件に setAutoCommit(false) → DML → commit の経路を使うことが実機で判明した
+     * （回避する設定は無い。2026-08-12）。拒否するとグリッド編集そのものが使えないため
+     * 受理に変更した（change C design.md D4-2）。
+     *
+     * 受理しても D1 に対話的トランザクションは無く、各文は送信時点で確定する。
+     * この「実は取り消せない」事実は [rollback] を成功させないことで守る。
+     */
     override fun setAutoCommit(autoCommit: Boolean) {
         requireOpen()
-        // 黙って無視すると「rollback で戻せる」と誤解させるため、無効化は明示的に拒否する。
-        if (!autoCommit) throw D1Exceptions.unsupported("java.sql.Connection", "setAutoCommit(false)")
+        autoCommitEnabled = autoCommit
+    }
+
+    override fun getAutoCommit(): Boolean {
+        requireOpen()
+        return autoCommitEnabled
+    }
+
+    /**
+     * 無効化中のコミットは無操作で成功させる。各文は実行された時点で D1 側で確定済みなので、
+     * 「すべて確定している」という報告は常に真であり、嘘にならない。
+     */
+    override fun commit() {
+        requireOpen()
+        if (autoCommitEnabled) {
+            throw SQLException("自動コミット中は commit を呼べません（JDBC の契約）", "25000")
+        }
+    }
+
+    /**
+     * ロールバックだけは成功させない。D1 に対話的トランザクションが無い以上、
+     * 実行済みの文の効果は取り消せておらず、成功を装うと「変更が戻った」という
+     * 誤解をホストと利用者に与えるため（change B から一貫して守っている唯一の線）。
+     */
+    override fun rollback() {
+        requireOpen()
+        throw SQLFeatureNotSupportedException(
+            "D1 はトランザクションを持たないため rollback できません。" +
+                "この接続で実行済みの文の効果は取り消されず、残っています",
+            "0A000",
+        )
     }
 
     /**
