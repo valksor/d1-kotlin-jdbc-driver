@@ -21,7 +21,7 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 ### 1. JAR を入手する
 
-[Releases](https://github.com/thinkAmi/d1-kotlin-jdbc/releases) から最新リリースの
+[Releases](https://github.com/thinkAmi/d1-kotlin-jdbc-driver/releases) から最新リリースの
 `d1-kotlin-jdbc-driver-<version>-all.jar` をダウンロードします。
 
 自分でビルドする場合:
