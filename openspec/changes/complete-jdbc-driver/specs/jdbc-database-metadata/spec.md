@@ -11,12 +11,23 @@ JetBrains IDE のイントロスペクションが必要とする `DatabaseMetaD
 ### Requirement: ドライバーと DBMS の自己申告
 
 メタデータはドライバー名として `Cloudflare D1 JDBC Driver for JetBrains IDEs` を
-返さなければならない（MUST）（サポート範囲の自己申告。PLAN.md §1・§5）。
-ドライバーバージョンは配布物のバージョンと一致する空でない文字列を
-返さなければならない（MUST）。DBMS 名（database product name）として
-空でない名前を返さなければならず（MUST）、IDE が「UNKNOWN」表示に
-フォールバックする値（null・空文字）を返してはならない（MUST NOT）。
-読み取り専用かの問い合わせ（`isReadOnly`）は false を返さなければならない（MUST）。
+返さなければならない（MUST）（実体が D1 であることとサポート範囲の自己申告は
+ドライバー名が担う。PLAN.md §1・§5）。ドライバーバージョンは配布物のバージョンと
+一致する空でない文字列を返さなければならない（MUST）。
+
+DBMS 名（database product name）は **`SQLite`** を返さなければならない（MUST）。
+JetBrains IDE はドライバー設定の Dialect ではなく、実行時に申告される DBMS 名で
+データエディタの DML 生成方言を決めるため（DataGrip 実機で確認・2026-08-12。
+`SQLite` 以外だと汎用方言の `AS` 無しテーブル別名付き UPDATE が生成され、
+D1 が構文エラーで拒否してグリッド編集が成立しない）。D1 の実体は SQLite であり、
+この申告は SQL 文法互換性の宣言として実態と一致する。
+
+DBMS バージョンは、D1 で実測した SQLite 機能の有無と矛盾しない固定値を
+返さなければならない（MUST）（D1 は `sqlite_version()` を `SQLITE_AUTH` で拒否するため
+実行時取得はできない。2026-08-12 の実測では 3.45 の機能（`jsonb` 等）までが利用可能で、
+3.48 の機能は利用できない → `3.45.1` を申告する）。null・空文字を返してはならない
+（MUST NOT）。読み取り専用かの問い合わせ（`isReadOnly`）は false を
+返さなければならない（MUST）。
 
 #### Scenario: ドライバー名の取得
 
@@ -26,7 +37,7 @@ JetBrains IDE のイントロスペクションが必要とする `DatabaseMetaD
 #### Scenario: DBMS 名の取得
 
 - **WHEN** メタデータに DBMS 名とバージョンを問い合わせる
-- **THEN** いずれも null や空文字でない値が返る
+- **THEN** `SQLite` と、実測に基づく固定バージョンが返り、問い合わせのためのリクエストは送信されない
 
 ### Requirement: 単一スキーマ main の申告
 

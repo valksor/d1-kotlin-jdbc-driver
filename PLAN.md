@@ -24,6 +24,7 @@ Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotl
 | 開発プロセス | OpenSpec（Fission-AI/openspec）によるスペック駆動 |
 | サポート範囲 | JetBrains IDE の Database Tools（DataGrip、IntelliJ IDEA Ultimate 等）からの利用のみをサポート対象とする。アプリケーション組み込み等、他の JDBC ホストでの動作は保証しない。Cloudflare Workers は Java 実行環境を持たないため利用経路として考慮しない（2026-08 調査済み） |
 | 名前の方針 | リポジトリ名・成果物名は汎用の `d1-kotlin-jdbc` のまま（`rootProject.name` に設定し JAR 名の元とする）。サポート範囲は名前ではなく README と `getDriverName()` で明示する |
+| バージョン運用 | リリースまでは **0.0.x 系**を検証ビルドごとに単調増加させる（同名 JAR の差し替えは DataGrip に反映されないことがあるため、番号 = JAR 名を毎回変えて古いビルドの誤使用を防ぐ）。**リリース可能かの判断はユーザーが行い、その時点で 0.1.0 に引き上げる**（2026-08-12 決定。初期の 0.1/0.2 はリリース前の作業番号で欠番扱い） |
 
 ### 「ゼロ依存」の定義
 
@@ -272,13 +273,16 @@ src/main/kotlin/<自パッケージ>/
     `function_list` / `module_list` / `freelist_count` は `SQLITE_AUTH` で拒否される
     → 静的応答表は「拒否されるものだけ」に絞った（`table_xinfo` / `index_info` /
     `index_xinfo` は受理される）
-  - **DataGrip のグリッド DML 生成は DBMS 種別で決まり、Dialect 設定では変わらない**
-    （実機・2026-08-12）: カスタムドライバーは DBMS 不明扱いになり、SQLite が拒否する
-    `AS` 無しテーブル別名付き UPDATE が生成される。ドライバー設定の Options →
-    Dialect は補完・ハイライト用で DML 生成に効かない。**同梱 SQLite ドライバーを
-    複製して Driver Files を本ドライバーの JAR に差し替える**のが正しいセットアップ
-    （README に手順を記載）。グリッド Submit の単一セル変更は
-    `PreparedStatement.executeUpdate()` で送られる（executeBatch ではない）
+  - **DataGrip のグリッド DML 生成は「実行時に申告される DBMS 名」で決まり、
+    Dialect 設定では変わらない**（実機・2026-08-12）: DBMS 不明のままだと SQLite が
+    拒否する `AS` 無しテーブル別名付き UPDATE が生成される。ドライバー設定の
+    Options → Dialect は補完・ハイライト用で DML 生成に効かない
+    → **`getDatabaseProductName()` = `SQLite` を申告する方式を採用**（実験で
+    Test Connection と複数行・複数列のグリッド編集 Submit の成功を確認済み）。
+    バージョンは実測（3.45 の jsonb まで可・3.48 の if() は不可）に基づく固定値
+    3.45.1 を申告。「実体は D1」の識別は getDriverName() と README が担う。
+    一時検討した SQLite ドライバー複製方式は不要になり廃止。グリッド Submit の
+    単一セル変更は `PreparedStatement.executeUpdate()` で送られる（executeBatch ではない）
   - **名前空間を申告しないとスキーマツリーが出ない**（DataGrip 実機・2026-08-12）:
     Test Connection は緑でも、`getCatalogs()` / `getSchemas()` がともに空だと DataGrip は
     テーブルをぶら下げるノードを作れず、`getTables` を呼ばないままツリーが空になる

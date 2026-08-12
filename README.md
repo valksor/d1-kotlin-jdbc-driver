@@ -26,19 +26,20 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 ### 2. DataGrip にドライバーを登録する
 
-**同梱の SQLite ドライバーを複製して、この JAR に差し替えてください。** ゼロから
-カスタムドライバーを作ると DataGrip は DBMS 種別を「不明」として扱い、グリッド編集の
-Submit などで汎用方言の SQL（`AS` 無しのテーブル別名付き UPDATE など）を生成して、
-D1（SQLite 文法）に構文エラーで拒否されます。Options タブの Dialect 設定は
-エディタの補完・ハイライトにしか効かず、生成される DML は変わりません。
-SQLite ドライバーの複製なら、DML 生成もイントロスペクションも SQLite 用になります。
+1. **File → Data Sources and Drivers → Drivers** で `+` を押して新しいドライバーを作る
+2. **Driver Files** に上記の JAR を追加する（`META-INF/services` 登録済みなので
+   Driver class `dev.thinkami.d1jdbc.D1Driver` は自動検出されます）
+3. **URL templates** に `jdbc:cloudflare:d1://{database}` を登録する
 
-1. **File → Data Sources and Drivers → Drivers** で一覧から **SQLite** を選び、
-   右クリック → **Duplicate** で複製する（名前は「Cloudflare D1」などに変更）
-2. 複製したドライバーの **Driver Files** から同梱の SQLite 用 JAR を外し、
-   上記の JAR を追加する（`META-INF/services` 登録済みなので Driver class
-   `dev.thinkami.d1jdbc.D1Driver` は自動検出されます）
-3. **URL templates** に `jdbc:cloudflare:d1://{database}` を追加する
+> **DBMS が「SQLITE」と表示される理由**: 本ドライバーは DBMS 名として `SQLite` を
+> 申告します。JetBrains IDE はこの実行時の申告でデータエディタの SQL 方言を決めるため
+> （ドライバー設定の Dialect オプションは補完・ハイライト用で、生成される SQL は
+> 変わりません）、ここが SQLite でないとグリッド編集の Submit が SQLite 文法でない
+> SQL を生成して D1 に拒否されます。D1 の実体は SQLite なので、この申告は SQL 互換性の
+> 宣言として実態と一致しています。接続先が D1 であることはドライバー名
+> `Cloudflare D1 JDBC Driver for JetBrains IDEs` で識別できます。DBMS バージョンは
+> 実 D1 で利用できる SQLite 機能を実測した結果と矛盾しない固定値を申告します
+> （D1 は `sqlite_version()` の実行を拒否するため、実行時には取得できません）
 
 ### 3. データソースを作る
 
@@ -79,7 +80,8 @@ SQLite ドライバーの複製なら、DML 生成もイントロスペクショ
   書き込みを実行した後は失敗して「実行済みの文の効果は残っている」ことを伝えます**。
   グリッド編集の Submit が途中で失敗した場合、成功済みの変更は戻りません
 - BLOB / 日付時刻型の専用アクセサ、索引の列挙（`getIndexInfo` は空を返します）
-- DBMS バージョンの表示。D1 は `sqlite_version()` を拒否するため `unknown` になります
+- DBMS バージョンの実行時取得。D1 は `sqlite_version()` を拒否するため、実測に基づく
+  固定値を申告します（前述）
 
 ### バッチの原子性に注意
 

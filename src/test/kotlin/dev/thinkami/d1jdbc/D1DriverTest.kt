@@ -94,7 +94,7 @@ class D1DriverTest : FunSpec({
 
         test("バージョンを申告する") {
             driver.majorVersion shouldBe 0
-            driver.minorVersion shouldBe 2
+            driver.minorVersion shouldBe 0
         }
 
         test("親ロガーの取得は 0A000") {

@@ -67,13 +67,13 @@ class D1MetaDataIntegrationTest : FunSpec({
         }
     }
 
-    test("DBMS 名は空にならず、バージョンは名乗れないので unknown になる") {
-        connection.metaData.databaseProductName shouldBe "Cloudflare D1"
+    test("DBMS 名は SQLite・バージョンは実測に基づく固定値を名乗る") {
+        connection.metaData.databaseProductName shouldBe "SQLite"
         connection.metaData.databaseProductVersion.shouldNotBeBlank()
-        connection.metaData.databaseProductVersion shouldBe "unknown"
+        connection.metaData.databaseProductVersion shouldBe "3.45.1"
     }
 
-    test("D1 は sqlite_version() を拒否する（unknown を返す根拠）") {
+    test("D1 は sqlite_version() を拒否する（固定値を返す根拠）") {
         connection.createStatement().use { statement ->
             val ex = shouldThrow<java.sql.SQLException> { statement.executeQuery("SELECT sqlite_version()") }
 

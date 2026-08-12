@@ -88,9 +88,12 @@ class D1Driver : Driver {
 
         // ドライバー名・バージョンは DatabaseMetaData の自己申告と同じ値でなければ
         // ならないため、両者がここを参照する（change C design.md D6）。
+        // リリースまでは 0.0.x 系を検証ビルドごとに増やす（PLAN.md §1 バージョン運用）。
+        // 0.1.0 への引き上げはユーザーのリリース判断があったときだけ行う。
         const val MAJOR_VERSION = 0
-        const val MINOR_VERSION = 2
-        const val VERSION = "" + MAJOR_VERSION + "." + MINOR_VERSION
+        const val MINOR_VERSION = 0
+        const val PATCH_VERSION = 3
+        const val VERSION = "" + MAJOR_VERSION + "." + MINOR_VERSION + "." + PATCH_VERSION
 
         init {
             // ServiceLoader はこのクラスを「読み込んで生成する」だけで、DriverManager への登録は

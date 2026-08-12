@@ -37,22 +37,31 @@ class D1DatabaseMetaData internal constructor(
 
     override fun getDriverMinorVersion(): Int = D1Driver.MINOR_VERSION
 
+    /**
+     * DBMS 名は実体である `SQLite` を名乗る。
+     *
+     * JetBrains IDE はドライバー設定の Dialect ではなく、実行時に申告されるこの名前で
+     * データエディタの DML 生成方言を決める（実機で確認・2026-08-12）。ここを SQLite
+     * 以外にすると汎用方言の `AS` 無しテーブル別名付き UPDATE が生成され、D1 が構文
+     * エラーで拒否してグリッド編集が成立しない。「Cloudflare D1 である」ことの自己申告は
+     * [getDriverName] が担う。
+     */
     override fun getDatabaseProductName(): String = DATABASE_PRODUCT_NAME
 
     /**
-     * D1 はバージョンを名乗る手段を持たないため、常に [UNKNOWN_VERSION] を返す。
+     * バージョンは実測に基づく固定値。
      *
-     * `sqlite_version()` / `sqlite_source_id()` / `PRAGMA compile_options` はいずれも
-     * D1 が `SQLITE_AUTH` で拒否する（実 D1 で実測・2026-08-12）。必ず失敗する問い合わせを
-     * 接続のたびに送っても往復が増えるだけなので、ここではネットワークに触れない。
-     * 空文字を返さないのは、IDE が「バージョン不明」ではなく「DBMS 不明」と表示に落ちるのを
-     * 避けるため。
+     * D1 は `sqlite_version()` / `sqlite_source_id()` / `PRAGMA compile_options` をすべて
+     * `SQLITE_AUTH` で拒否するため、実行時には取得できない。代わりに SQLite 機能の有無を
+     * 実 D1 で実測し（2026-08-12: 3.45 の `jsonb` までが利用可能、3.48 の `if()` は不可）、
+     * 実態と矛盾しない値を申告する。IDE はこの値でバージョン依存機能の使用可否を
+     * 判断するため、過大申告しない。
      */
-    override fun getDatabaseProductVersion(): String = UNKNOWN_VERSION
+    override fun getDatabaseProductVersion(): String = DATABASE_PRODUCT_VERSION
 
-    override fun getDatabaseMajorVersion(): Int = 0
+    override fun getDatabaseMajorVersion(): Int = DATABASE_MAJOR_VERSION
 
-    override fun getDatabaseMinorVersion(): Int = 0
+    override fun getDatabaseMinorVersion(): Int = DATABASE_MINOR_VERSION
 
     override fun getURL(): String = connection.jdbcUrl
 
@@ -428,13 +437,16 @@ class D1DatabaseMetaData internal constructor(
 
     internal companion object {
 
-        /** サポート範囲を接続情報画面とログで自己申告する（PLAN.md §1・§5）。 */
+        /** 「実体は D1」の自己申告とサポート範囲の明示はドライバー名が担う（PLAN.md §1・§5）。 */
         const val DRIVER_NAME = "Cloudflare D1 JDBC Driver for JetBrains IDEs"
 
-        const val DATABASE_PRODUCT_NAME = "Cloudflare D1"
+        /** IDE の DML 方言判定のため SQLite を名乗る（[getDatabaseProductName] の注釈参照）。 */
+        const val DATABASE_PRODUCT_NAME = "SQLite"
 
-        /** バージョンを取れなくても空文字は返さない（IDE が UNKNOWN 表示に落ちるため）。 */
-        const val UNKNOWN_VERSION = "unknown"
+        /** 実測した機能の有無と矛盾しない固定値（[getDatabaseProductVersion] の注釈参照）。 */
+        const val DATABASE_PRODUCT_VERSION = "3.45.1"
+        const val DATABASE_MAJOR_VERSION = 3
+        const val DATABASE_MINOR_VERSION = 45
 
         const val TABLE_TYPE = "TABLE"
         const val VIEW_TYPE = "VIEW"

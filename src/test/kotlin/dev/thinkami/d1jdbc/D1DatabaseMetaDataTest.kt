@@ -83,25 +83,26 @@ class D1DatabaseMetaDataTest : FunSpec({
 
                 metaData.driverMajorVersion shouldBe driver.majorVersion
                 metaData.driverMinorVersion shouldBe driver.minorVersion
-                metaData.driverVersion shouldBe driver.majorVersion.toString() + "." + driver.minorVersion
+                // 0.0.x 系のパッチ番号は文字列にだけ現れる（JDBC の整数バージョンは 2 桁のため）。
+                metaData.driverVersion shouldBe "0.0.3"
             }
         }
 
-        test("DBMS 名は空にならない") {
+        test("DBMS 名は SQLite を名乗る（IDE の DML 方言判定のため）") {
             withServer { _, connection ->
-                connection.metaData.databaseProductName shouldBe "Cloudflare D1"
+                connection.metaData.databaseProductName shouldBe "SQLite"
             }
         }
 
-        test("DBMS バージョンは空にせず unknown を返し、問い合わせは送らない") {
+        test("DBMS バージョンは実測に基づく固定値で、問い合わせは送らない") {
             withServer { server, connection ->
                 val metaData = connection.metaData
 
-                // D1 は sqlite_version() を SQLITE_AUTH で拒否するため、必ず失敗する
-                // 問い合わせは送らない（実 D1 で実測・change C design.md D6）。
-                metaData.databaseProductVersion shouldBe "unknown"
-                metaData.databaseMajorVersion shouldBe 0
-                metaData.databaseMinorVersion shouldBe 0
+                // D1 は sqlite_version() を SQLITE_AUTH で拒否するため、実測した機能の
+                // 有無と矛盾しない固定値を申告する（change C design.md D6）。
+                metaData.databaseProductVersion shouldBe "3.45.1"
+                metaData.databaseMajorVersion shouldBe 3
+                metaData.databaseMinorVersion shouldBe 45
                 server.requestCount shouldBe 0
             }
         }

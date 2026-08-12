@@ -62,3 +62,13 @@
 - [ ] 9.2 ユーザーに DataGrip 目視確認を依頼: スキーマツリー（テーブル・列・外部キー・`_cf_*` 非表示）・シードデータのグリッド表示と編集。イントロスペクションが `0A000` 等で落ちる場合はログから不足メソッド / PRAGMA を特定して修正し再依頼
 - [ ] 9.3 目視確認で観察した「グリッド Submit が executeBatch() を使うか」（design Open Question 3）と PRAGMA 静的応答表の最終リストを PLAN.md §7 へ追記
 - [ ] 9.4 完了ゲート（CI 緑 + DataGrip 目視確認）の充足を確認し、archive の準備として結果をまとめる
+
+## 10. DBMS 自己申告の SQLite への変更（グリッド編集の成立・実験で承認済み）
+
+- [x] 10.1 D1 で SQLite 機能（RETURNING / STRICT / RIGHT JOIN 等）の有無を実測し、矛盾しない固定バージョン値を確定する
+- [x] 10.2 `jdbc-database-metadata` delta の自己申告要件を更新する（DBMS 名 = SQLite・固定バージョン・根拠の明記）→ `openspec validate --strict` 緑
+- [x] 10.3 実装とテスト更新: `DATABASE_PRODUCT_NAME` = SQLite・固定バージョン。ユニット・統合テストの自己申告アサーションを更新して全緑
+- [x] 10.4 バージョン体系を 0.0.x 系へ変更（今回 0.0.3。リリース判断はユーザーが行い、その時点で 0.1.0 へ）。JAR 名の変化で古いビルドの誤使用を防ぐ
+- [x] 10.5 README を素のカスタムドライバー手順に戻し（複製方式を削除・User/Password 欄で認証）、SQLite と名乗る理由の説明を追記
+- [x] 10.6 design.md / PLAN.md に実験結果と採用判断・バージョン運用を記録し、実験用 JAR を削除して 0.0.3 をビルド
+
