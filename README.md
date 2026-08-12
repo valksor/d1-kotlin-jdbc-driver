@@ -122,6 +122,22 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 設計の全体像は [PLAN.md](PLAN.md) を参照してください。
 
+### 開発セッションの始め方・終わり方
+
+開発はすべて devcontainer 内で行います（ホスト側の 1 回きりの準備は
+[docs/host-setup.md](docs/host-setup.md) を参照）。
+
+1. **接続**: VS Code で「Reopen in Container」でコンテナを起動し、ターミナルからは
+   SSH でコンテナに入る（`ssh devcontainer-d1-kotlin-jdbc`。接続設定は
+   [docs/host-setup.md](docs/host-setup.md) の「SSH 接続」を参照）
+2. **作業**: OpenSpec のスペック駆動で進める（`/opsx:*` コマンド。規約は
+   [CLAUDE.md](CLAUDE.md) と [PLAN.md](PLAN.md)）。コンテナ内のコミットは
+   **未署名のまま**でよい
+3. **push**: コンテナからは push できない設計。ホスト（mac）側で
+   `/resign-commits`（または `resign-commits.sh`）を実行して未署名コミットを
+   レビュー + 一括再署名してから、ホストで `git push` する。
+   **再署名はコミットハッシュを変えるため、必ず push 前に行う**
+
 ### リリース手順
 
 `build.gradle.kts` の `version` を上げて main へ push すると、CI（release.yml）が

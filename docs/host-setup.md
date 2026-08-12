@@ -1,9 +1,9 @@
-# ホスト側セットアップ（コミット署名運用）
+# ホスト側セットアップ（SSH 接続・コミット署名運用）
 
 このリポジトリのコミット署名は「コンテナ内は未署名でコミット → push 前にホストで
 一括再署名 → ユーザーが明示的に push」という運用にしている。署名鍵・GitHub 資格情報は
-コンテナに置かない。この文書は、ホスト（mac）側で必要な 1 回きりのセットアップと
-日常の運用フローをまとめたもの。
+コンテナに置かない。この文書は、ホスト（mac）側で必要な 1 回きりのセットアップ
+（SSH 接続設定を含む）と日常の運用フローをまとめたもの。
 
 ## 全体像
 
@@ -80,6 +80,39 @@ git config --global --unset-all credential.helper || true
 リポジトリの Settings → Rules → Rulesets で、対象ブランチに
 **Require signed commits** を有効化する。これがサーバー側の最終防衛線で、
 未署名コミットは push しても GitHub が拒否する。
+
+### 5. SSH 接続（コンテナへターミナルで入る）
+
+コンテナは sshd feature（コンテナ内ポート 2222）を持ち、post-create.sh が
+`~/.ssh/devcontainer_projects_key.pub` を authorized_keys に登録する。
+鍵ペアが無ければ先に作る:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/devcontainer_projects_key
+```
+
+ホストの `~/.ssh/config` に以下を書いておく。`Host devcontainer-*` のワイルドカードで、
+`~/devcontainer_projects/<プロジェクトフォルダ名>` に置いた devcontainer プロジェクト
+すべてに使い回せる（ProxyCommand が docker のラベル
+`devcontainer.local_folder` から実行中コンテナを解決し、`docker exec` 経由で
+コンテナ内の sshd へ `nc` で接続する。ポート公開は不要）:
+
+```
+Host devcontainer-*
+    HostName localhost
+    User vscode
+    IdentityFile ~/.ssh/devcontainer_projects_key
+    StrictHostKeyChecking no
+    UserKnownHostsFile /dev/null
+    LogLevel ERROR
+    ProxyCommand bash -c 'proj="${1#devcontainer-}"; DOCKER="/usr/local/bin/docker"; cid=$("$DOCKER" ps -q --filter "label=devcontainer.local_folder=$HOME/devcontainer_projects/$proj" --filter status=running | head -n1); if [ -z "$cid" ]; then echo "devcontainer for $proj is not running" >&2; exit 1; fi; exec "$DOCKER" exec -i "$cid" nc localhost 2222' -- %n
+```
+
+このリポジトリへの接続（コンテナは VS Code 等で起動済みであること）:
+
+```bash
+ssh devcontainer-d1-kotlin-jdbc
+```
 
 ## 日常の運用フロー
 
