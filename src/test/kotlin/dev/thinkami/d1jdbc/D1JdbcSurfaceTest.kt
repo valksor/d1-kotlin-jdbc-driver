@@ -36,14 +36,17 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("隔離水準は TRANSACTION_NONE のみ") {
+        test("標準の隔離水準の設定は受理し、問い合わせは実態の TRANSACTION_NONE を返す") {
             withServer { _, connection ->
                 connection.transactionIsolation shouldBe Connection.TRANSACTION_NONE
+
+                // DataGrip はグリッド Submit のトランザクション開始時に隔離水準も設定する。
+                connection.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
+                connection.transactionIsolation = Connection.TRANSACTION_SERIALIZABLE
                 connection.transactionIsolation = Connection.TRANSACTION_NONE
 
-                shouldThrow<SQLException> {
-                    connection.transactionIsolation = Connection.TRANSACTION_SERIALIZABLE
-                }
+                connection.transactionIsolation shouldBe Connection.TRANSACTION_NONE
+                shouldThrow<SQLException> { connection.transactionIsolation = 999 }
             }
         }
 

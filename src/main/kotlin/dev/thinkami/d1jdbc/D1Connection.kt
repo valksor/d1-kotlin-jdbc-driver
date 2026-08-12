@@ -137,14 +137,24 @@ class D1Connection internal constructor(
         return Connection.TRANSACTION_NONE
     }
 
+    /**
+     * 標準の隔離水準の設定要求は無操作で受理する。
+     *
+     * JetBrains IDE はグリッド Submit のトランザクション開始時に隔離水準も設定するため、
+     * 拒否すると Submit がここで落ちる。D1 は各リクエストを原子的・直列に実行するので、
+     * トランザクション間の読み取りの混線（隔離水準が区別する現象）はそもそも起きず、
+     * どの水準を求められても実挙動がそれを下回ることはない。問い合わせ（[getTransactionIsolation]）は
+     * 実態どおり TRANSACTION_NONE を返し続ける（JDBC は水準の読み替えを認めている）。
+     */
     override fun setTransactionIsolation(level: Int) {
         requireOpen()
-        // 隔離水準を選べると思わせないよう、実際の水準以外は断る。
-        if (level != Connection.TRANSACTION_NONE) {
-            throw SQLException(
-                "D1 はトランザクションを持たないため、指定できる隔離水準は TRANSACTION_NONE だけです: " + level,
-                "0A000",
-            )
+        val standard = level == Connection.TRANSACTION_NONE ||
+            level == Connection.TRANSACTION_READ_UNCOMMITTED ||
+            level == Connection.TRANSACTION_READ_COMMITTED ||
+            level == Connection.TRANSACTION_REPEATABLE_READ ||
+            level == Connection.TRANSACTION_SERIALIZABLE
+        if (!standard) {
+            throw SQLException("隔離水準の値が不正です: " + level, "22023")
         }
     }
 

@@ -92,6 +92,11 @@ class D1PreparedStatement internal constructor(
     override fun setObject(parameterIndex: Int, x: Any?, targetSqlType: Int) =
         bind(parameterIndex, toJson(parameterIndex, x))
 
+    override fun getParameterMetaData(): java.sql.ParameterMetaData {
+        requireOpen()
+        return D1ParameterMetaData(parameterCount)
+    }
+
     override fun clearParameters() {
         requireOpen()
         parameters.fill(null)

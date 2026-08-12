@@ -156,6 +156,22 @@ change B は「自動コミットの無効化は拒否する（rollback で戻�
 「変更が戻った」とホストと利用者の双方に誤解させるため採らない（change B が拒否仕様を
 選んだ理由そのもの）。
 
+**追補（同日）**: setAutoCommit(false) を受理しただけでは Submit はまだ失敗した
+（rollback の例外が最後に表示され、元の失敗を隠す）。実測で DML 自体（`main.` 修飾付き・
+プリペアド含む）は D1 を通ることを確認したため、原因は Submit 経路の補助呼び出しで残っていた
+0A000 と判断し、嘘にならない範囲で受理を広げた:
+
+- `setTransactionIsolation(標準水準)` → 無操作で受理（IDE はトランザクション開始時に
+  設定する。D1 は各リクエストを原子的・直列に実行するため、どの水準の要求も実挙動が
+  下回らない。問い合わせは実態の TRANSACTION_NONE を返し続ける）
+- `PreparedStatement.getParameterMetaData()` → 個数（プレースホルダ数）は正確に、
+  型は「不明」を表す JDBC の値で答える
+- `setSavepoint()` は据え置き（原理的に支えられない。`supportsSavepoints()` = false を
+  IDE が尊重するかは目視確認で観察する）
+
+教訓として、グリッド Submit の経路（トランザクション制御・パラメータ準備）で IDE が
+呼びうるメソッドは「例外にせず、嘘にならない値で答える」を原則とする。
+
 ### 5. 生成キー: 実行時にスナップショット
 
 更新実行の完了時に `meta.last_row_id` を文へ記録し、`getGeneratedKeys()` は

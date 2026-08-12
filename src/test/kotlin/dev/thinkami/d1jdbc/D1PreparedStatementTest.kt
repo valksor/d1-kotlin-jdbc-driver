@@ -330,6 +330,22 @@ class D1PreparedStatementTest : FunSpec({
         }
     }
 
+    context("パラメータメタデータ") {
+        test("個数は分かり、型は不明として答え、例外にしない") {
+            withServer { _, connection ->
+                val statement = connection.prepareStatement("SELECT * FROM t WHERE a = ? AND b = ?")
+
+                val md = statement.parameterMetaData
+                md.parameterCount shouldBe 2
+                md.isNullable(1) shouldBe java.sql.ParameterMetaData.parameterNullableUnknown
+                md.getParameterType(1) shouldBe java.sql.Types.OTHER
+                md.getParameterMode(2) shouldBe java.sql.ParameterMetaData.parameterModeIn
+
+                shouldThrow<SQLException> { md.getParameterType(3) }
+            }
+        }
+    }
+
     context("接続からの生成") {
         test("生成キー指定の有無どちらでも準備済み文が返る") {
             withServer { _, connection ->
