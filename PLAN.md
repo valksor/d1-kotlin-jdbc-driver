@@ -282,7 +282,10 @@ src/main/kotlin/<自パッケージ>/
     バージョンは実測（3.45 の jsonb まで可・3.48 の if() は不可）に基づく固定値
     3.45.1 を申告。「実体は D1」の識別は getDriverName() と README が担う。
     一時検討した SQLite ドライバー複製方式は不要になり廃止。グリッド Submit の
-    単一セル変更は `PreparedStatement.executeUpdate()` で送られる（executeBatch ではない）
+    単一セル変更は `PreparedStatement.executeUpdate()` で送られる（executeBatch ではない）。
+    複数行・複数列の Submit も正式ビルドで成功を確認済み（内部の送信経路の内訳は
+    未観察だが挙動に影響なし）。Test Connection 横の「UNKNOWN」表示は DataGrip が
+    カスタムドライバーに付ける固定分類で、ドライバーからは変更不可（実害なし）
   - **名前空間を申告しないとスキーマツリーが出ない**（DataGrip 実機・2026-08-12）:
     Test Connection は緑でも、`getCatalogs()` / `getSchemas()` がともに空だと DataGrip は
     テーブルをぶら下げるノードを作れず、`getTables` を呼ばないままツリーが空になる
