@@ -147,7 +147,11 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun usesLocalFilePerTable(): Boolean = false
 
-    // --- カタログ・スキーマ（D1 は単一データベースで、どちらの概念も持たない） ---
+    // --- カタログ・スキーマ ---
+    //
+    // カタログは持たない。スキーマは単一の `main` を申告する（SQLite は `main.t` の
+    // 修飾を DML・テーブル定義・索引定義で受け付ける）。ここを「非対応」と申告すると、
+    // IDE がスキーマの列挙自体を行わずツリーが空になる。
 
     override fun supportsCatalogsInDataManipulation(): Boolean = false
 
@@ -159,15 +163,15 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun supportsCatalogsInTableDefinitions(): Boolean = false
 
-    override fun supportsSchemasInDataManipulation(): Boolean = false
+    override fun supportsSchemasInDataManipulation(): Boolean = true
 
-    override fun supportsSchemasInIndexDefinitions(): Boolean = false
+    override fun supportsSchemasInIndexDefinitions(): Boolean = true
 
     override fun supportsSchemasInPrivilegeDefinitions(): Boolean = false
 
     override fun supportsSchemasInProcedureCalls(): Boolean = false
 
-    override fun supportsSchemasInTableDefinitions(): Boolean = false
+    override fun supportsSchemasInTableDefinitions(): Boolean = true
 
     // --- 手続き・高度な機能（D1 の HTTP API には無い） ---
 

@@ -118,19 +118,63 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
+    context("スキーマの申告") {
+        test("カタログは無く、スキーマは main の 1 件だけを申告する") {
+            withServer { _, connection ->
+                val metaData = connection.metaData
+
+                metaData.catalogs.next() shouldBe false
+
+                val schemas = metaData.schemas.readAll("TABLE_SCHEM", "TABLE_CATALOG")
+                schemas shouldBe listOf(mapOf("TABLE_SCHEM" to "main", "TABLE_CATALOG" to null))
+            }
+        }
+
+        test("スキーマのパターンは main に照合される") {
+            withServer { _, connection ->
+                val metaData = connection.metaData
+
+                metaData.getSchemas(null, "m%").next() shouldBe true
+                metaData.getSchemas(null, "main").next() shouldBe true
+                metaData.getSchemas(null, "other").next() shouldBe false
+                // 名前空間の扱いが素朴なホストに備え、空文字は一致とみなす。
+                metaData.getSchemas(null, "").next() shouldBe true
+            }
+        }
+
+        test("スキーマ修飾の SQL を受け付けると申告する") {
+            withServer { _, connection ->
+                connection.metaData.supportsSchemasInTableDefinitions() shouldBe true
+                connection.metaData.supportsSchemasInDataManipulation() shouldBe true
+                connection.metaData.supportsCatalogsInTableDefinitions() shouldBe false
+            }
+        }
+    }
+
     context("テーブルの列挙") {
         test("テーブルとビューを名前順で返し、内部テーブルは落とす") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
                 val rows = connection.metaData.getTables(null, null, null, null)
-                    .readAll("TABLE_NAME", "TABLE_TYPE")
+                    .readAll("TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE")
 
                 rows shouldBe listOf(
-                    mapOf("TABLE_NAME" to "orders", "TABLE_TYPE" to "TABLE"),
-                    mapOf("TABLE_NAME" to "users", "TABLE_TYPE" to "TABLE"),
-                    mapOf("TABLE_NAME" to "v_summary", "TABLE_TYPE" to "VIEW"),
+                    mapOf("TABLE_SCHEM" to "main", "TABLE_NAME" to "orders", "TABLE_TYPE" to "TABLE"),
+                    mapOf("TABLE_SCHEM" to "main", "TABLE_NAME" to "users", "TABLE_TYPE" to "TABLE"),
+                    mapOf("TABLE_SCHEM" to "main", "TABLE_NAME" to "v_summary", "TABLE_TYPE" to "VIEW"),
                 )
+            }
+        }
+
+        test("スキーマパターン main で全件、他のスキーマ名では空") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
+
+                connection.metaData.getTables(null, "main", null, null)
+                    .readAll("TABLE_NAME").size shouldBe 3
+                // テーブル一覧はキャッシュ済みなので追加のリクエストは無い。
+                connection.metaData.getTables(null, "other", null, null).next() shouldBe false
             }
         }
 
@@ -444,7 +488,6 @@ class D1DatabaseMetaDataTest : FunSpec({
                 metaData.getClientInfoProperties().next() shouldBe false
                 metaData.typeInfo.next() shouldBe false
                 metaData.catalogs.next() shouldBe false
-                metaData.schemas.next() shouldBe false
             }
         }
 

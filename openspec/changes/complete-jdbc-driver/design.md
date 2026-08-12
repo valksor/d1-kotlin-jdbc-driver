@@ -54,6 +54,26 @@ delta spec を正とする）。未実装メソッドは `by` 委譲で `SQLFeat
 D1 が PRAGMA を関数形式（`pragma_table_info`）でサポートするか不確実なため採らない。
 PRAGMA 直発行は参考実装でも実績のある経路（挙動仕様としての参照。コードは見ない）。
 
+### 1-2. 名前空間: 単一スキーマ `main` を申告する【DataGrip 実機で判明・2026-08-12】
+
+当初はカタログ・スキーマとも「持たない」（列挙は空・`supportsSchemasIn*` = false）と
+申告していたが、DataGrip の目視確認で **Test Connection 緑なのにスキーマツリーが空**に
+なることが判明した。DataGrip の汎用イントロスペクタはカタログ／スキーマのノードを
+作ってからテーブルをぶら下げるため、名前空間が 1 件も無いとテーブルの置き場自体が
+作られず、`getTables` まで到達しない。
+
+対応: SQLite の主データベース名に合わせ、単一スキーマ **`main`** を申告する
+（D1 自身も `PRAGMA table_list` で schema=main と答える）。
+
+- `getSchemas()` は `main` の 1 行だけを返す。カタログの列挙は空のまま
+- テーブル・列・キーの列挙が返す行の `TABLE_SCHEM` / `PKTABLE_SCHEM` /
+  `FKTABLE_SCHEM` も `main` にする（null のままだとスキーマノードに紐づかない）
+- `supportsSchemasInTableDefinitions` / `InDataManipulation` / `InIndexDefinitions` を
+  true にする（SQLite は `main.t` 修飾を受け付ける。false だと IDE がスキーマ列挙を省く）
+- `Connection.getSchema()` も `main` を返して申告を一致させる
+- スキーマ引数の照合は寛容にする: null・空文字は一致扱い（厳密な JDBC 解釈では
+  空文字は「スキーマ無し」だが、厳しすぎるとツリーが空に戻る事故に直結する）
+
 ### 2. ローカル行 ResultSet: メタデータ・静的応答の共通基盤
 
 `D1ResultSet` の行ソースを「D1 レスポンス由来」と「ローカル構築の行リスト」の

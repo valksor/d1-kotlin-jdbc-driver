@@ -25,13 +25,14 @@ private const val THREE_ROWS_BODY = """
 class D1JdbcSurfaceTest : FunSpec({
 
     context("接続の設定と状態") {
-        test("カタログとスキーマは持たないので null を返し、設定要求は無視する") {
+        test("カタログは null、スキーマは main を返し、設定要求は無視する") {
             withServer { _, connection ->
                 connection.catalog shouldBe null
-                connection.schema shouldBe null
+                connection.schema shouldBe "main"
                 connection.catalog = "何か"
                 connection.schema = "何か"
                 connection.catalog shouldBe null
+                connection.schema shouldBe "main"
             }
         }
 

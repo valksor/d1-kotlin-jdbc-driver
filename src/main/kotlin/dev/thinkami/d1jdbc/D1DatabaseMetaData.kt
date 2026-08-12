@@ -60,14 +60,26 @@ class D1DatabaseMetaData internal constructor(
 
     override fun isReadOnly(): Boolean = false
 
-    // --- カタログ・スキーマ（D1 は 1 データベースのみで、どちらの階層も持たない） ---
+    // --- カタログ・スキーマ ---
+    //
+    // D1 はカタログを持たないが、スキーマは SQLite の慣行どおり単一の `main` を申告する
+    // （D1 自身も `PRAGMA table_list` で schema=main と答える）。JetBrains IDE の
+    // イントロスペクションはカタログ・スキーマのノードを作ってからテーブルをぶら下げるため、
+    // 名前空間を 1 つも申告しないとテーブルの置き場が作られず、ツリーが空になる
+    // （DataGrip 実機で確認・2026-08-12）。
 
     override fun getCatalogs(): ResultSet = D1ResultSet.local(MetaDataColumns.CATALOGS)
 
-    override fun getSchemas(): ResultSet = D1ResultSet.local(MetaDataColumns.SCHEMAS)
+    override fun getSchemas(): ResultSet = getSchemas(null, null)
 
-    override fun getSchemas(catalog: String?, schemaPattern: String?): ResultSet =
-        D1ResultSet.local(MetaDataColumns.SCHEMAS)
+    override fun getSchemas(catalog: String?, schemaPattern: String?): ResultSet {
+        val rows = if (schemaMatches(schemaPattern)) {
+            listOf(listOf<JsonValue>(JsonString(SCHEMA_NAME), JsonNull))
+        } else {
+            emptyList()
+        }
+        return D1ResultSet.local(MetaDataColumns.SCHEMAS, rows)
+    }
 
     override fun getTableTypes(): ResultSet = D1ResultSet.local(
         MetaDataColumns.TABLE_TYPES,
@@ -82,6 +94,7 @@ class D1DatabaseMetaData internal constructor(
         tableNamePattern: String?,
         types: Array<out String>?,
     ): ResultSet {
+        if (!schemaMatches(schemaPattern)) return D1ResultSet.local(MetaDataColumns.TABLES)
         val matches = SqliteSchema.patternMatcher(tableNamePattern)
         val wanted = types?.toSet()
 
@@ -90,7 +103,7 @@ class D1DatabaseMetaData internal constructor(
             .map { table ->
                 listOf(
                     JsonNull,
-                    JsonNull,
+                    JsonString(SCHEMA_NAME),
                     JsonString(table.name),
                     JsonString(table.type),
                     JsonNull,
@@ -110,6 +123,7 @@ class D1DatabaseMetaData internal constructor(
         tableNamePattern: String?,
         columnNamePattern: String?,
     ): ResultSet {
+        if (!schemaMatches(schemaPattern)) return D1ResultSet.local(MetaDataColumns.COLUMNS)
         val matchesTable = SqliteSchema.patternMatcher(tableNamePattern)
         val matchesColumn = SqliteSchema.patternMatcher(columnNamePattern)
 
@@ -124,7 +138,8 @@ class D1DatabaseMetaData internal constructor(
     }
 
     override fun getPrimaryKeys(catalog: String?, schema: String?, table: String?): ResultSet {
-        val name = table ?: return D1ResultSet.local(MetaDataColumns.PRIMARY_KEYS)
+        val name = table?.takeIf { schemaAccepts(schema) }
+            ?: return D1ResultSet.local(MetaDataColumns.PRIMARY_KEYS)
 
         val rows = tableInfo(name)
             .filter { it.primaryKeySeq > 0 }
@@ -132,7 +147,7 @@ class D1DatabaseMetaData internal constructor(
             .map { column ->
                 listOf(
                     JsonNull,
-                    JsonNull,
+                    JsonString(SCHEMA_NAME),
                     JsonString(name),
                     JsonString(column.name),
                     JsonLong(column.primaryKeySeq.toLong()),
@@ -143,13 +158,15 @@ class D1DatabaseMetaData internal constructor(
     }
 
     override fun getImportedKeys(catalog: String?, schema: String?, table: String?): ResultSet {
-        val name = table ?: return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE)
+        val name = table?.takeIf { schemaAccepts(schema) }
+            ?: return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE)
         return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE, importedKeyRows(name))
     }
 
     /** 引数のテーブルを親として参照している外部キーを、子テーブル側から探して集める。 */
     override fun getExportedKeys(catalog: String?, schema: String?, table: String?): ResultSet {
-        val parent = table ?: return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE)
+        val parent = table?.takeIf { schemaAccepts(schema) }
+            ?: return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE)
 
         val rows = listTables()
             .filter { it.type == TABLE_TYPE }
@@ -313,12 +330,12 @@ class D1DatabaseMetaData internal constructor(
             .map { key ->
                 listOf(
                     JsonNull,
-                    JsonNull,
+                    JsonString(SCHEMA_NAME),
                     JsonString(key.parentTable),
                     // 参照先の列を省いた外部キーは、親テーブルの主キーを指す。
                     JsonString(key.toColumn ?: parentKeyColumn(key.parentTable, key.seq)),
                     JsonNull,
-                    JsonNull,
+                    JsonString(SCHEMA_NAME),
                     JsonString(table),
                     JsonString(key.fromColumn),
                     JsonLong((key.seq + 1).toLong()),
@@ -346,7 +363,7 @@ class D1DatabaseMetaData internal constructor(
         }
         return listOf(
             JsonNull,
-            JsonNull,
+            JsonString(SCHEMA_NAME),
             JsonString(table),
             JsonString(column.name),
             JsonLong(SqliteSchema.jdbcTypeOf(column.declaredType).toLong()),
@@ -382,6 +399,20 @@ class D1DatabaseMetaData internal constructor(
         else -> DatabaseMetaData.importedKeyNoAction
     }
 
+    /**
+     * スキーマの検索パターンが唯一のスキーマ `main` に一致するか。
+     *
+     * JDBC の厳密な解釈では空文字は「スキーマを持たない」の意味だが、名前空間の扱いが
+     * 素朴なホストが空文字を渡してくる可能性に備え、null・空文字は一致とみなす
+     * （厳しすぎる解釈はツリーが空になる事故に直結し、緩すぎる解釈の実害は無いため）。
+     */
+    private fun schemaMatches(schemaPattern: String?): Boolean =
+        schemaPattern.isNullOrEmpty() || SqliteSchema.patternMatcher(schemaPattern)(SCHEMA_NAME)
+
+    /** パターンではなくスキーマ名そのものを取る引数（getPrimaryKeys 等）用。同じ理由で寛容にする。 */
+    private fun schemaAccepts(schema: String?): Boolean =
+        schema.isNullOrEmpty() || schema.equals(SCHEMA_NAME, ignoreCase = true)
+
     private fun textOf(value: JsonValue): String = when (value) {
         is JsonString -> value.value
         is JsonLong -> value.value.toString()
@@ -395,7 +426,7 @@ class D1DatabaseMetaData internal constructor(
         else -> 0L
     }
 
-    private companion object {
+    internal companion object {
 
         /** サポート範囲を接続情報画面とログで自己申告する（PLAN.md §1・§5）。 */
         const val DRIVER_NAME = "Cloudflare D1 JDBC Driver for JetBrains IDEs"
@@ -408,6 +439,12 @@ class D1DatabaseMetaData internal constructor(
         const val TABLE_TYPE = "TABLE"
         const val VIEW_TYPE = "VIEW"
         val TABLE_TYPES = listOf(TABLE_TYPE, VIEW_TYPE)
+
+        /**
+         * 唯一のスキーマ名。SQLite の主データベース名 `main` に合わせる
+         * （D1 も `PRAGMA table_list` で schema=main と申告する）。
+         */
+        const val SCHEMA_NAME = "main"
 
         /** SQLite の暗黙の主キー。参照先の列が省かれ、明示的な主キーも無いときに使う。 */
         const val ROWID_COLUMN = "rowid"

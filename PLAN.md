@@ -270,6 +270,11 @@ src/main/kotlin/<自パッケージ>/
     `temp_store` / `busy_timeout` / `cache_size` / `user_version` / `schema_version` /
     `application_id` / `max_page_count` は `SQLITE_AUTH` で拒否される
     → 静的応答表は「拒否されるものだけ」に絞った
+  - **名前空間を申告しないとスキーマツリーが出ない**（DataGrip 実機・2026-08-12）:
+    Test Connection は緑でも、`getCatalogs()` / `getSchemas()` がともに空だと DataGrip は
+    テーブルをぶら下げるノードを作れず、`getTables` を呼ばないままツリーが空になる
+    → 単一スキーマ `main` を申告し、各列挙行の `TABLE_SCHEM` も `main` にした
+    （change C design.md D1-2）
   - **メタデータ以外にも 0A000 の穴があった**: `Connection` の `getCatalog` / `getSchema` /
     隔離水準 / カーソル保持、`Statement` の `setFetchSize` / `setMaxRows` /
     `setQueryTimeout` / 種別申告、`ResultSet` の `getRow` / `isBeforeFirst` /

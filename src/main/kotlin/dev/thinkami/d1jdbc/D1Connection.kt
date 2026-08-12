@@ -110,14 +110,18 @@ class D1Connection internal constructor(
     }
 
     /**
-     * D1 は 1 データベースだけを見せ、カタログもスキーマも持たない。
-     * JDBC はカタログ非対応のドライバーが設定要求を黙って無視することを認めている。
+     * D1 はカタログを持たない。JDBC はカタログ非対応のドライバーが設定要求を
+     * 黙って無視することを認めている。
      */
     override fun getCatalog(): String? = null.also { requireOpen() }
 
     override fun setCatalog(catalog: String?) = requireOpen()
 
-    override fun getSchema(): String? = null.also { requireOpen() }
+    /** 現在のスキーマは常に SQLite の主データベース `main`（メタデータの申告と一致させる）。 */
+    override fun getSchema(): String {
+        requireOpen()
+        return D1DatabaseMetaData.SCHEMA_NAME
+    }
 
     override fun setSchema(schema: String?) = requireOpen()
 
