@@ -11,9 +11,13 @@ object SqlClassifier {
     private const val SELECT = "SELECT"
     private const val EXPLAIN = "EXPLAIN"
     private const val WITH = "WITH"
+    private const val PRAGMA = "PRAGMA"
 
     /** CTE の本体が更新文であることを示すキーワード。 */
     private val WRITING_KEYWORDS = setOf("INSERT", "UPDATE", "DELETE", "REPLACE")
+
+    /** スキーマを変えうる文の先頭キーワード。メタデータのキャッシュ破棄の合図に使う。 */
+    private val DDL_KEYWORDS = setOf("CREATE", "ALTER", "DROP")
 
     fun isReadOnly(sql: String): Boolean {
         val scanner = SqlScanner(sql)
@@ -27,6 +31,36 @@ object SqlClassifier {
             WITH -> generateSequence { scanner.nextWord() }.none { it in WRITING_KEYWORDS }
             else -> false
         }
+    }
+
+    /**
+     * スキーマを変えうる文かどうか。真なら接続が抱えるメタデータのキャッシュを捨てる合図とする。
+     *
+     * 取りこぼすと古いスキーマを見せてしまうため、判定は寛容に（DDL 寄りに）行う。
+     * 誤って真に倒しても、余分にメタデータを取り直すだけで害が無い。
+     */
+    fun isDdl(sql: String): Boolean = firstKeyword(sql) in DDL_KEYWORDS
+
+    /**
+     * PRAGMA 文ならその PRAGMA 名（小文字）を返し、そうでなければ null を返す。
+     *
+     * `PRAGMA main.journal_mode` のようなスキーマ修飾は、D1 に単一スキーマしか無いため
+     * スキーマ名を捨てて PRAGMA 名だけを見る。
+     */
+    fun pragmaName(sql: String): String? {
+        val scanner = SqlScanner(sql)
+        scanner.skipIgnorable()
+        if (!scanner.atWordStart() || scanner.readWord() != PRAGMA) return null
+
+        val first = scanner.readWordAfterIgnorable() ?: return null
+        if (!scanner.consumeIfNext('.')) return first.lowercase()
+        return scanner.readWordAfterIgnorable()?.lowercase()
+    }
+
+    private fun firstKeyword(sql: String): String? {
+        val scanner = SqlScanner(sql)
+        scanner.skipIgnorable()
+        return if (scanner.atWordStart()) scanner.readWord() else null
     }
 }
 
@@ -62,6 +96,20 @@ private class SqlScanner(private val sql: String) {
     }
 
     fun atWordStart(): Boolean = index < sql.length && isWordStart(sql[index])
+
+    /** 空白・コメントを読み飛ばした先に語があれば読む。無ければ null。 */
+    fun readWordAfterIgnorable(): String? {
+        skipIgnorable()
+        return if (atWordStart()) readWord() else null
+    }
+
+    /** 空白・コメントを読み飛ばした先が [expected] なら消費して true。 */
+    fun consumeIfNext(expected: Char): Boolean {
+        skipIgnorable()
+        if (index >= sql.length || sql[index] != expected) return false
+        index++
+        return true
+    }
 
     fun readWord(): String {
         val start = index

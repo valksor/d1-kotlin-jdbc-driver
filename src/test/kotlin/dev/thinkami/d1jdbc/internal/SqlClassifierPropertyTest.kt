@@ -39,6 +39,12 @@ private val readOnlyKeywords: Arb<String> = Arb.of("SELECT", "EXPLAIN")
 
 private val writingKeywords: Arb<String> = Arb.of("INSERT", "UPDATE", "DELETE", "REPLACE")
 
+private val ddlKeywords: Arb<String> = Arb.of("CREATE", "ALTER", "DROP")
+
+/** PRAGMA 名は小文字で返る契約なので、期待値をそのまま使えるよう小文字で持つ。 */
+private val pragmaNames: Arb<String> =
+    Arb.of("journal_mode", "table_info", "foreign_key_list", "foreign_keys", "encoding", "user_version")
+
 class SqlClassifierPropertyTest : FunSpec({
 
     test("先頭の空白・コメント・大文字小文字によらず SELECT / EXPLAIN は読み取り専用") {
@@ -93,6 +99,35 @@ class SqlClassifierPropertyTest : FunSpec({
     test("空白とコメントだけの入力は非読み取り専用") {
         checkAll(ignorable) { text ->
             SqlClassifier.isReadOnly(text) shouldBe false
+        }
+    }
+
+    test("PRAGMA 名は前置きの空白・コメント・大文字小文字によらず取り出せる") {
+        checkAll(ignorable, separator, pragmaNames) { prefix, gap, name ->
+            checkAll(1, caseVariants(name)) { written ->
+                SqlClassifier.pragmaName(prefix + "PRAGMA" + gap + written) shouldBe name
+            }
+        }
+    }
+
+    test("スキーマ修飾があっても PRAGMA 名だけが返る") {
+        checkAll(separator, pragmaNames) { gap, name ->
+            SqlClassifier.pragmaName("PRAGMA" + gap + "main." + name) shouldBe name
+        }
+    }
+
+    test("DDL キーワードで始まる文は大文字小文字・前置きによらず DDL") {
+        checkAll(ignorable, ddlKeywords) { prefix, keyword ->
+            checkAll(1, caseVariants(keyword)) { written ->
+                SqlClassifier.isDdl(prefix + written + " TABLE t (a INTEGER)") shouldBe true
+            }
+        }
+    }
+
+    test("読み取り専用文と PRAGMA は DDL でない") {
+        checkAll(ignorable, pragmaNames) { prefix, name ->
+            SqlClassifier.isDdl(prefix + "SELECT 1") shouldBe false
+            SqlClassifier.isDdl(prefix + "PRAGMA " + name) shouldBe false
         }
     }
 })

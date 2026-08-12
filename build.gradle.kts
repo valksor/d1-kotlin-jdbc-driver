@@ -41,6 +41,27 @@ tasks.test {
 }
 
 /**
+ * DataGrip 目視確認用のシード投入ツール。
+ *
+ * 配布 JAR にもテストにも混ぜたくないので独立したソースセットに置き、
+ * ドライバー本体だけを見えるようにする。
+ */
+val seed = sourceSets.create("seed") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+
+tasks.register<JavaExec>("seedD1") {
+    description = "seed.sql を実 D1 へ投入する（接続情報の環境変数が無い場合はスキップする）"
+    group = "application"
+    classpath = seed.runtimeClasspath
+    mainClass.set("dev.thinkami.d1jdbc.seed.SeedD1Kt")
+    args(layout.projectDirectory.file("seed.sql").asFile.path)
+    // 接続情報は環境変数から伝播させる。ビルドスクリプトでは値に触れない。
+    environment(System.getenv())
+}
+
+/**
  * shaded JAR の relocate 漏れを検出する。
  * DataGrip 等の Kotlin 製ホストと stdlib が衝突しないことが配布物の前提のため、機械的に検証する。
  */

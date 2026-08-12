@@ -258,6 +258,24 @@ src/main/kotlin/<自パッケージ>/
     未記載。change C の `jdbc-driver-connection` delta spec に要件として追加すること
   - change C の DataGrip 目視確認は接続確認をやり直す必要はなく、スキーマツリー
     （テーブル一覧・外部キー・`_cf_*` 非表示）とグリッド編集の検証に集中してよい
+- change C 実装中に実 D1 で判明した事項（2026-08-12）:
+  - **`sqlite_master` への SELECT は通る** → メタデータのテーブル列挙はこの経路で確定
+  - **D1 はバージョンを名乗る手段を持たない**: `sqlite_version()` / `sqlite_source_id()` は
+    「not authorized to use function」、`PRAGMA compile_options` は `SQLITE_AUTH` で拒否される。
+    そのため `getDatabaseProductVersion()` は問い合わせず `unknown` を返す固定値にした
+    （必ず失敗する往復を接続ごとに増やさないため。change C design.md D6）
+  - **PRAGMA の可否を実測**: D1 が受理するのは `foreign_keys` / `page_size` /
+    `recursive_triggers` / `table_info` / `foreign_key_list` / `index_list` / `table_list`。
+    `journal_mode` / `encoding` / `locking_mode` / `auto_vacuum` / `synchronous` /
+    `temp_store` / `busy_timeout` / `cache_size` / `user_version` / `schema_version` /
+    `application_id` / `max_page_count` は `SQLITE_AUTH` で拒否される
+    → 静的応答表は「拒否されるものだけ」に絞った
+  - **メタデータ以外にも 0A000 の穴があった**: `Connection` の `getCatalog` / `getSchema` /
+    隔離水準 / カーソル保持、`Statement` の `setFetchSize` / `setMaxRows` /
+    `setQueryTimeout` / 種別申告、`ResultSet` の `getRow` / `isBeforeFirst` /
+    `getType`、`ResultSetMetaData` の型申告 18 種がすべて未実装だった。
+    IDE はこれらをグリッド描画のたびに呼ぶため change C で実装済み
+    （`DatabaseMetaData` 177 メソッド・`ResultSetMetaData` 21 メソッドが 0A000 ゼロ）
 
 ## 8. 参考リンク
 

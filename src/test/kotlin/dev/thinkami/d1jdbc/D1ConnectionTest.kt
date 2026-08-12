@@ -3,6 +3,7 @@ package dev.thinkami.d1jdbc
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import mockwebserver3.MockResponse
@@ -221,7 +222,7 @@ class D1ConnectionTest : FunSpec({
     }
 
     context("DriverManager から得た接続でも同じ") {
-        test("未サポート機能は 0A000") {
+        test("メタデータと準備済み文が使え、未実装機能は 0A000") {
             MockWebServer().use { server ->
                 server.start()
                 val properties = Properties().apply {
@@ -231,8 +232,10 @@ class D1ConnectionTest : FunSpec({
                 }
 
                 DriverManager.getConnection("jdbc:cloudflare:d1://$CONN_DATABASE_ID", properties).use {
-                    shouldThrow<SQLFeatureNotSupportedException> { it.metaData }
-                    shouldThrow<SQLFeatureNotSupportedException> { it.prepareStatement("SELECT 1") }
+                    it.metaData.driverName shouldBe "Cloudflare D1 JDBC Driver for JetBrains IDEs"
+                    it.prepareStatement("SELECT 1") shouldNotBe null
+                    shouldThrow<SQLFeatureNotSupportedException> { it.prepareCall("SELECT 1") }
+                    shouldThrow<SQLFeatureNotSupportedException> { it.setSavepoint() }
                 }
             }
         }

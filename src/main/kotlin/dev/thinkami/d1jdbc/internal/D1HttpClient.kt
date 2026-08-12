@@ -27,8 +27,16 @@ class D1HttpClient(
         baseUrl.trimEnd('/') + "/client/v4/accounts/" + accountId + "/d1/database/" + databaseId + "/query",
     )
 
-    fun query(sql: String, params: List<JsonValue> = emptyList()): D1QueryResult {
-        val request = buildRequest(sql, params)
+    /**
+     * [timeout] は 1 リクエストの制限時間。null なら既定値を使う。
+     * JDBC の `Statement.setQueryTimeout` を実際に効かせるために受け取る。
+     */
+    fun query(
+        sql: String,
+        params: List<JsonValue> = emptyList(),
+        timeout: Duration? = null,
+    ): D1QueryResult {
+        val request = buildRequest(sql, params, timeout)
         val retryable = SqlClassifier.isReadOnly(sql)
 
         var attempts = 0
@@ -58,7 +66,7 @@ class D1HttpClient(
     /** トークンを漏らさないよう、接続先だけを示す。 */
     override fun toString(): String = "D1HttpClient(baseUrl=" + baseUrl + ")"
 
-    private fun buildRequest(sql: String, params: List<JsonValue>): HttpRequest {
+    private fun buildRequest(sql: String, params: List<JsonValue>, timeout: Duration?): HttpRequest {
         val body = Json.write(
             JsonObject(
                 linkedMapOf(
@@ -71,7 +79,7 @@ class D1HttpClient(
             .header("Authorization", "Bearer " + apiToken)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout ?: REQUEST_TIMEOUT)
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
             .build()
     }
@@ -102,10 +110,17 @@ class D1HttpClient(
             throw D1ResponseFormatException("D1 API の応答に success フィールドがありません")
         }
 
-        val first = (root.members["result"] as? JsonArray)?.elements?.firstOrNull() as? JsonObject
-            ?: throw D1ResponseFormatException("D1 API の応答に result[0] がありません")
+        val results = (root.members["result"] as? JsonArray)?.elements
+        if (results.isNullOrEmpty()) throw D1ResponseFormatException("D1 API の応答に result[0] がありません")
 
-        return D1QueryResult.Success(readRows(first), readMeta(first))
+        // 複数文リクエストでは文ごとに 1 要素返るので、順序を保ったまま全要素を読む。
+        return D1QueryResult.Success(
+            results.map { element ->
+                val block = element as? JsonObject
+                    ?: throw D1ResponseFormatException("D1 API の result[] の要素がオブジェクトではありません")
+                D1StatementResult(readRows(block), readMeta(block))
+            },
+        )
     }
 
     private fun parseBody(body: String): JsonObject {

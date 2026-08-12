@@ -8,8 +8,20 @@ package dev.thinkami.d1jdbc.internal
  */
 sealed interface D1QueryResult {
 
-    /** クエリが実行された。[rows] は列名から値への写像の並び。 */
-    data class Success(val rows: List<Map<String, JsonValue>>, val meta: D1Meta) : D1QueryResult
+    /**
+     * クエリが実行された。
+     *
+     * D1 は複数文を 1 リクエストで受け取ると文ごとに結果を返すため、[statements] は
+     * 送った文と同じ順に並ぶ（単文なら 1 要素）。バッチ実行はこの並びを更新件数の配列へ写す。
+     */
+    data class Success(val statements: List<D1StatementResult>) : D1QueryResult {
+
+        /** 単文として扱うときの行。複数文なら先頭の文の行。 */
+        val rows: List<Map<String, JsonValue>> get() = statements.firstOrNull()?.rows.orEmpty()
+
+        /** 単文として扱うときのメタデータ。複数文なら先頭の文のもの。 */
+        val meta: D1Meta get() = statements.firstOrNull()?.meta ?: D1Meta()
+    }
 
     /**
      * D1 API が `errors[]` を返した。
@@ -19,6 +31,9 @@ sealed interface D1QueryResult {
      */
     data class Failure(val statusCode: Int, val errors: List<D1ApiError>) : D1QueryResult
 }
+
+/** 1 文ぶんの実行結果。[rows] は列名から値への写像の並び。 */
+data class D1StatementResult(val rows: List<Map<String, JsonValue>>, val meta: D1Meta)
 
 /** D1 API の `errors[]` の 1 要素。 */
 data class D1ApiError(val code: Int?, val message: String)

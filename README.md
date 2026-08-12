@@ -1,0 +1,114 @@
+# d1-kotlin-jdbc
+
+Cloudflare D1 を JetBrains IDE の Database Tools から扱うための、Kotlin 製 JDBC ドライバー。
+
+D1 の HTTP API を JDBC インターフェースへ変換します。ランタイム依存は kotlin-stdlib だけで、
+配布物は relocate 済みの shaded JAR 1 つです。
+
+## サポート範囲
+
+**JetBrains IDE の Database Tools（DataGrip、IntelliJ IDEA Ultimate など）からの利用のみを
+サポートします。** アプリケーションへの組み込みなど、他の JDBC ホストでの動作は保証しません。
+この範囲はドライバー自身も `DatabaseMetaData.getDriverName()` で
+`Cloudflare D1 JDBC Driver for JetBrains IDEs` と名乗ることで申告しています。
+
+Cloudflare Workers は Java 実行環境を持たないため、利用経路として想定していません。
+
+## 使い方
+
+### 1. JAR をビルドする
+
+```bash
+./gradlew shadowJar
+```
+
+`build/libs/d1-kotlin-jdbc-<version>-all.jar` ができます。
+
+### 2. DataGrip にドライバーを登録する
+
+1. **File → Data Sources and Drivers → Drivers** で `+` を押して新しいドライバーを作る
+2. **Driver Files** に上記の JAR を追加する（`META-INF/services` 登録済みなので
+   Driver class は自動検出されます）
+3. **URL templates** に `jdbc:cloudflare:d1://{database}` を登録する
+
+### 3. データソースを作る
+
+| 項目 | 値 |
+| --- | --- |
+| URL | `jdbc:cloudflare:d1://<database_id>`（database_id は UUID） |
+| User | Cloudflare の account_id |
+| Password | Cloudflare API トークン（D1 の Edit 権限） |
+
+**API トークンを URL に含める書き方はありません。** トークンは必ず Password 欄
+（またはプログラム利用時の `apiToken` プロパティ）で渡します。
+
+接続プロパティは以下だけを認識します。認識できないキーはタイポの見落としを防ぐため
+エラーになります。
+
+| キー | 意味 |
+| --- | --- |
+| `user` / `accountId` | account_id（両方指定するなら同じ値にする） |
+| `password` / `apiToken` | API トークン（同上） |
+| `baseUrl` | 接続先ベース URL（既定: `https://api.cloudflare.com`）。テスト用 |
+
+## できること・できないこと
+
+できること:
+
+- `Statement` / `PreparedStatement` によるクエリと更新（パラメータは D1 の `params` として送信）
+- `DatabaseMetaData` によるテーブル・ビュー・列・主キー・外部キーの列挙
+  （D1 の内部テーブル `_cf_*` と SQLite の `sqlite_*` はスキーマツリーに出ません）
+- `Statement.RETURN_GENERATED_KEYS` による生成キー（`meta.last_row_id`）の取得
+- バッチ実行（下記の注意を参照）
+
+できないこと:
+
+- 明示的なトランザクション（`setAutoCommit(false)` / `commit` / `rollback`）。
+  D1 の HTTP API に対話的トランザクションが無いため、接続は常に自動コミットです
+- BLOB / 日付時刻型の専用アクセサ、索引の列挙（`getIndexInfo` は空を返します）
+- DBMS バージョンの表示。D1 は `sqlite_version()` を拒否するため `unknown` になります
+
+### バッチの原子性に注意
+
+2 種類のバッチで原子性が異なります。D1 の API がパラメータ付きの複数文を受け付けないため、
+実装上どうしても分かれます。
+
+| | 送信 | 原子性 | 途中で失敗したら |
+| --- | --- | --- | --- |
+| `Statement.executeBatch()` | 全文を 1 リクエスト | **原子的** | どの文の効果も残らない |
+| `PreparedStatement.executeBatch()` | 項目ごとに 1 リクエスト | **原子的でない** | 成功済みの項目は残る |
+
+`PreparedStatement` のバッチが途中で失敗したときは、`BatchUpdateException.getUpdateCounts()`
+に「そこまでに成功した件数」が入ります。`Statement` のバッチでは D1 が失敗位置を返さず、
+かつ全体がロールバックされるため、この配列は常に空です。
+
+## 開発
+
+```bash
+./gradlew test        # ユニットテスト + プロパティベーステスト（ネットワーク不要）
+./gradlew shadowJar   # 配布 JAR + relocation / サービス登録の検証
+./gradlew seedD1      # 目視確認用のシードデータを実 D1 へ投入する
+```
+
+統合テストは `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_D1_DATABASE_ID`
+が揃っている環境でだけ動きます。CI ではこれらを設定していないため、統合テストは自動的に
+スキップされます。
+
+設計の全体像は [PLAN.md](PLAN.md) を参照してください。
+
+## ライセンス
+
+MIT License. 詳細は [LICENSE](LICENSE) を参照してください。
+
+## 謝辞
+
+先行する 2 つの D1 JDBC ドライバー実装から、挙動の仕様（リトライ条件、D1 非対応 PRAGMA への
+静的応答、内部テーブルの除外、`meta` フィールドと JDBC API の対応付けなど）について
+多くを学びました。
+
+- [afkfish/d1-jdbc-driver](https://github.com/afkfish/d1-jdbc-driver)
+- [isaac-mcfadyen/d1-jdbc-driver](https://github.com/isaac-mcfadyen/d1-jdbc-driver)
+
+本リポジトリは新規実装であり、**これらからコード・コメント・識別子名を転記していません**
+（ライセンスの種類に関わらず、方針として無条件に禁止しています）。取り込んだのは
+設計上の考え方と挙動の仕様だけです。
