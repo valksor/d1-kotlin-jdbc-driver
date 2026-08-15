@@ -178,3 +178,8 @@ API:
 This repository is a new implementation. **No code, comments, or identifier names
 were copied from them** (this is an unconditional policy, regardless of their
 licenses). Only design ideas and behavior specifications were taken in.
+
+
+## Related Blog (Written in Japanese)
+
+- [Cloudflare D1を読み書きできる、JetBrains IDE向けのJDBCドライバーをKotlinで作ってみた - メモ的な思考的な](https://thinkami.hatenablog.com/entry/2026/08/15/233350)
