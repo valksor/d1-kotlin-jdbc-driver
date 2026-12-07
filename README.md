@@ -19,8 +19,10 @@ Cloudflare Workers cannot run Java, so using this driver from Workers is not a g
 
 ### 1. Get the JAR
 
-Download `d1-kotlin-jdbc-driver-<version>-all.jar` from the latest release on the
-[Releases](https://github.com/thinkAmi/d1-kotlin-jdbc-driver/releases) page.
+Download `d1-kotlin-jdbc-driver-<version>-all.jar` from the
+[Releases](https://github.com/valksor/d1-kotlin-jdbc-driver/releases) page: the latest versioned
+release, or the [`nightly`](https://github.com/valksor/d1-kotlin-jdbc-driver/releases/tag/nightly)
+prerelease for a build of the current master.
 
 To build it yourself:
 
@@ -147,15 +149,17 @@ see [docs/host-setup.md](docs/host-setup.md), in Japanese).
 
 ### How releases work
 
-Raise `version` in `build.gradle.kts` and push to master. CI (release.yml) then runs the
-tests, builds the shaded JAR, and creates a **draft release** with the JAR attached
-(nothing happens for a version whose tag `v<version>` already exists). Check the draft
-and publish it in the GitHub UI; this creates the tag and makes the release final.
+Every push to master runs the tests, builds the shaded JAR, and replaces the `nightly`
+prerelease with it (one moving `nightly` tag; no tag per push).
 
-This repository has immutable releases turned on, so the tag and the assets of a
-published release cannot be changed or deleted. If a release turns out to be broken,
-raise the version and make a new release (a draft can always be thrown away before it
-is published).
+To make a versioned release, raise `version` in `build.gradle.kts` and push to master.
+release.yml then also creates a **draft release** `v<version>` with the JAR attached. No draft is
+made when a release for that version already exists, or when the tag exists without a release
+(then the run logs a warning; bump the version). Check the draft and publish it in the GitHub UI;
+this creates the tag. The workflow never changes a published release. If one turns out to be
+broken, raise the version and make a new release (a draft can always be thrown away before it is
+published). Immutable releases must stay off in this repository, because they would block
+replacing the nightly.
 
 ## License
 

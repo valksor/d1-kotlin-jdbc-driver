@@ -1,8 +1,8 @@
 name: Release
 
-# Detects a version change as a release candidate and creates a draft release (missing-tag method).
-# Publishing is a manual gate performed by a human in the GitHub UI. Publishing creates the tag
-# and freezes it as an immutable release. D1 to D8 in
+# Every master push builds the JAR and replaces the rolling `nightly` prerelease (one moving tag).
+# When no release exists yet for the current version, it also creates a draft release.
+# Publishing a draft is a manual gate performed by a human in the GitHub UI. D1 to D8 in
 # openspec/changes/add-release-workflow/design.md (under archive/ once archived) are authoritative.
 #
 # As in ci.yml, no secrets are configured. Integration tests are skipped automatically
@@ -14,10 +14,15 @@ on:
 permissions:
   contents: read
 
+# Queue runs instead of cancelling: a cancelled run could stop between deleting and recreating the nightly.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release-draft:
     runs-on: ubuntu-latest
-    # Minimum permission needed to create and delete draft releases. No other jobs exist (single job).
+    # Minimum permission needed to create and delete releases. No other jobs exist (single job).
     permissions:
       contents: write
 
@@ -46,33 +51,16 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # A push whose tag v<version> already exists is an ordinary development push:
-      # skip all following steps and succeed (missing-tag method).
-      # Reading a public repository needs no credentials.
-      - name: Check whether the version is already released
-        id: released
-        run: |
-          TAG="v${{ steps.version.outputs.version }}"
-          if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
-            echo "Tag $TAG already exists. Skipping the release."
-            echo "needs_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "needs_release=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Unit tests and property-based tests
-        if: steps.released.outputs.needs_release == 'true'
         run: ./gradlew test
 
       # shadowJar runs the relocation and service registration checks through finalizedBy.
       - name: Shaded JAR and distribution checks
-        if: steps.released.outputs.needs_release == 'true'
         run: ./gradlew shadowJar
 
-      # Assets of an immutable release cannot be fixed after publishing, so always verify
-      # that there is exactly one file to attach before creating the draft (design D6).
+      # Assets of a published release should not change, so always verify
+      # that there is exactly one file to attach before creating any release (design D6).
       - name: Verify exactly one release JAR
-        if: steps.released.outputs.needs_release == 'true'
         id: jar
         run: |
           JAR_COUNT="$(find build/libs -maxdepth 1 -name '*-all.jar' -type f | wc -l)"
@@ -82,6 +70,43 @@ jobs:
             exit 1
           fi
           echo "path=$(find build/libs -maxdepth 1 -name '*-all.jar' -type f)" >> "$GITHUB_OUTPUT"
+
+      # Rolling nightly: replace the `nightly` prerelease and move its tag to this push.
+      - name: Publish nightly prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view nightly --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release delete nightly --repo "${{ github.repository }}" --cleanup-tag --yes
+          fi
+          gh release create nightly \
+            --repo "${{ github.repository }}" \
+            --prerelease \
+            --latest=false \
+            --target "${{ github.sha }}" \
+            --title "Nightly (${GITHUB_SHA::7})" \
+            --notes "Built from ${{ github.sha }}. Not a versioned release." \
+            "${{ steps.jar.outputs.path }}"
+
+      # A versioned draft is needed only when no release (draft or published) exists for this version.
+      # A tag without a release (for example one copied into a fork) is skipped with a warning:
+      # gh release create ignores --target for an existing tag, so the JAR built here would be
+      # attached to an older commit.
+      - name: Check whether the version is already released
+        id: released
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.version.outputs.version }}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "Release $TAG already exists. Skipping the draft."
+            echo "needs_release=false" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
+            echo "::warning::Tag $TAG exists but has no release. Bump the version to create a versioned release."
+            echo "needs_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_release=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # Delete and recreate any leftover draft of the same version. A draft creates no tag,
       # so there are no tags to clean up (design D2). Published releases are already
