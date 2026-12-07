@@ -19,8 +19,8 @@ private const val LEAKED_TOKEN = "token-must-not-leak"
 
 class D1ExceptionsTest : FunSpec({
 
-    context("D1 API の失敗結果の変換") {
-        test("HTTP 401 は認証失敗として 28000") {
+    context("converting D1 API failure results") {
+        test("HTTP 401 is an authentication failure with 28000") {
             val failure = D1QueryResult.Failure(401, listOf(D1ApiError(10000, "Authentication error")))
 
             val ex = D1Exceptions.of(failure).shouldBeInstanceOf<SQLInvalidAuthorizationSpecException>()
@@ -29,14 +29,14 @@ class D1ExceptionsTest : FunSpec({
             ex.message!! shouldContain "Authentication error"
         }
 
-        test("HTTP 403 も認証失敗として 28000") {
+        test("HTTP 403 is also an authentication failure with 28000") {
             val failure = D1QueryResult.Failure(403, listOf(D1ApiError(10000, "Authentication error")))
 
             D1Exceptions.of(failure).shouldBeInstanceOf<SQLInvalidAuthorizationSpecException>()
                 .sqlState shouldBe "28000"
         }
 
-        test("その他の errors[] は SQL エラーとして 42000 とベンダーコード") {
+        test("other errors[] are SQL errors with 42000 and the vendor code") {
             val failure = D1QueryResult.Failure(400, listOf(D1ApiError(7500, "near \"SELCT\": syntax error")))
 
             val ex = D1Exceptions.of(failure).shouldBeInstanceOf<SQLSyntaxErrorException>()
@@ -46,7 +46,7 @@ class D1ExceptionsTest : FunSpec({
             ex.message!! shouldContain "syntax error"
         }
 
-        test("複数のエラーはすべてのメッセージが読み取れる") {
+        test("all messages of multiple errors are readable") {
             val failure = D1QueryResult.Failure(
                 400,
                 listOf(D1ApiError(7500, "first problem"), D1ApiError(7501, "second problem")),
@@ -56,26 +56,26 @@ class D1ExceptionsTest : FunSpec({
 
             ex.message!! shouldContain "first problem"
             ex.message!! shouldContain "second problem"
-            // ベンダーコードは 1 つしか持てないため先頭を採る。
+            // Only one vendor code fits, so the first is used.
             ex.errorCode shouldBe 7500
         }
 
-        test("エラーコードが無い失敗はベンダーコード 0 になる") {
+        test("a failure without an error code has vendor code 0") {
             val failure = D1QueryResult.Failure(400, listOf(D1ApiError(null, "no code")))
 
             D1Exceptions.of(failure).errorCode shouldBe 0
         }
 
-        test("errors[] が空でも黙って成功にしない") {
+        test("an empty errors[] is not silently treated as success") {
             val failure = D1QueryResult.Failure(500, emptyList())
 
             D1Exceptions.of(failure).shouldBeInstanceOf<SQLException>()
         }
     }
 
-    context("内部例外の変換") {
-        test("リトライ枯渇は 08006") {
-            val cause = D1RetryExhaustedException(503, 4, "枯渇しました")
+    context("converting internal exceptions") {
+        test("exhausted retries give 08006") {
+            val cause = D1RetryExhaustedException(503, 4, "retries exhausted")
 
             val ex = D1Exceptions.of(cause).shouldBeInstanceOf<SQLTransientConnectionException>()
 
@@ -83,15 +83,15 @@ class D1ExceptionsTest : FunSpec({
             ex.cause shouldBe cause
         }
 
-        test("サーバーエラー（非リトライ）は 08006") {
-            val cause = D1ServerErrorException(503, "更新の可能性がある文なので再試行しません")
+        test("a server error (not retried) gives 08006") {
+            val cause = D1ServerErrorException(503, "not retried because the statement may write")
 
             D1Exceptions.of(cause).shouldBeInstanceOf<SQLTransientConnectionException>()
                 .sqlState shouldBe "08006"
         }
 
-        test("転送失敗は 08006") {
-            val cause = D1TransportException("接続できません", IOException("refused"))
+        test("a transport failure gives 08006") {
+            val cause = D1TransportException("cannot connect", IOException("refused"))
 
             val ex = D1Exceptions.of(cause).shouldBeInstanceOf<SQLTransientConnectionException>()
 
@@ -99,8 +99,8 @@ class D1ExceptionsTest : FunSpec({
             ex.cause shouldBe cause
         }
 
-        test("応答解釈不能は 08000") {
-            val cause = D1ResponseFormatException("JSON として解釈できません")
+        test("an uninterpretable response gives 08000") {
+            val cause = D1ResponseFormatException("cannot parse as JSON")
 
             val ex = D1Exceptions.of(cause).shouldBeInstanceOf<SQLNonTransientConnectionException>()
 
@@ -108,8 +108,8 @@ class D1ExceptionsTest : FunSpec({
             ex.cause shouldBe cause
         }
 
-        test("URL 形式不正は 08001") {
-            val cause = D1UrlException("database_id が UUID 形式ではありません: xxx")
+        test("an invalid URL format gives 08001") {
+            val cause = D1UrlException("database_id is not a UUID: xxx")
 
             val ex = D1Exceptions.of(cause).shouldBeInstanceOf<SQLNonTransientConnectionException>()
 
@@ -118,8 +118,8 @@ class D1ExceptionsTest : FunSpec({
             ex.message!! shouldContain "UUID"
         }
 
-        test("分類できない内部例外も汎用 SQLException になる") {
-            val cause = D1ClientException("想定外")
+        test("an unclassified internal exception still becomes a generic SQLException") {
+            val cause = D1ClientException("unexpected")
 
             val ex = D1Exceptions.of(cause)
 
@@ -128,8 +128,8 @@ class D1ExceptionsTest : FunSpec({
         }
     }
 
-    context("未実装機能") {
-        test("未サポートは 0A000 で、対象の機能が分かる") {
+    context("unimplemented features") {
+        test("unsupported gives 0A000 and names the feature") {
             val ex = D1Exceptions.unsupported("java.sql.Connection", "prepareStatement")
 
             ex.shouldBeInstanceOf<SQLFeatureNotSupportedException>()
@@ -139,13 +139,13 @@ class D1ExceptionsTest : FunSpec({
         }
     }
 
-    context("シークレットの非漏洩") {
-        test("変換後の例外にトークンが含まれない") {
+    context("no secret leakage") {
+        test("converted exceptions do not contain the token") {
             val causes = listOf(
-                D1UrlException("API トークンが指定されていません（password または apiToken）"),
-                D1TransportException("接続できません", IOException("refused")),
-                D1RetryExhaustedException(500, 4, "枯渇しました"),
-                D1ResponseFormatException("解釈できません"),
+                D1UrlException("API token is not specified (password or apiToken)"),
+                D1TransportException("cannot connect", IOException("refused")),
+                D1RetryExhaustedException(500, 4, "retries exhausted"),
+                D1ResponseFormatException("cannot parse"),
             )
 
             for (cause in causes) {
@@ -155,8 +155,8 @@ class D1ExceptionsTest : FunSpec({
             }
         }
 
-        test("レスポンスボディを例外メッセージへ転記しない") {
-            // ボディの errors[] 以外の場所にシークレットが載っていても持ち出さない。
+        test("the response body is not copied into exception messages") {
+            // A secret elsewhere in the body than errors[] is not carried out either.
             MockWebServer().use { server ->
                 server.start()
                 server.enqueue(

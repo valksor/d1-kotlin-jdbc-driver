@@ -15,7 +15,7 @@ import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.Types
 
-/** sqlite_master の列挙。内部テーブルを混ぜて、除外されることを確かめられるようにする。 */
+/** sqlite_master listing, with internal tables mixed in to verify they are excluded. */
 private const val MASTER_BODY = """
 {"success":true,"errors":[],"result":[{"results":[
   {"name":"_cf_KV","type":"table"},
@@ -34,7 +34,7 @@ private const val USERS_TABLE_INFO_BODY = """
 ],"meta":{"rows_read":3}}]}
 """
 
-/** 複合主キーのテーブル。KEY_SEQ がキー定義順になることの確認用。 */
+/** Table with a composite primary key, to check that KEY_SEQ follows key definition order. */
 private const val COMPOSITE_PK_BODY = """
 {"success":true,"errors":[],"result":[{"results":[
   {"cid":0,"name":"left_id","type":"INTEGER","notnull":1,"dflt_value":null,"pk":1},
@@ -58,7 +58,6 @@ private fun MockWebServer.takeSql(): String {
     return (root.members["sql"] as JsonString).value
 }
 
-/** 結果集合を「列名 → 値」の行リストへ読み出す。 */
 private fun ResultSet.readAll(vararg columns: String): List<Map<String, Any?>> {
     val rows = mutableListOf<Map<String, Any?>>()
     while (next()) {
@@ -69,37 +68,37 @@ private fun ResultSet.readAll(vararg columns: String): List<Map<String, Any?>> {
 
 class D1DatabaseMetaDataTest : FunSpec({
 
-    context("ドライバーと DBMS の自己申告") {
-        test("ドライバー名はサポート範囲を自己申告する") {
+    context("driver and DBMS self-report") {
+        test("the driver name states the support scope") {
             withServer { _, connection ->
                 connection.metaData.driverName shouldBe "Cloudflare D1 JDBC Driver for JetBrains IDEs"
             }
         }
 
-        test("ドライバーバージョンは Driver の申告と同じ値") {
+        test("the driver version equals what Driver reports") {
             withServer { _, connection ->
                 val metaData = connection.metaData
                 val driver = D1Driver()
 
                 metaData.driverMajorVersion shouldBe driver.majorVersion
                 metaData.driverMinorVersion shouldBe driver.minorVersion
-                // 0.0.x 系のパッチ番号は文字列にだけ現れる（JDBC の整数バージョンは 2 桁のため）。
+                // The 0.0.x patch number appears only in the string (JDBC integer versions have two parts).
                 metaData.driverVersion shouldBe "0.0.3"
             }
         }
 
-        test("DBMS 名は SQLite を名乗る（IDE の DML 方言判定のため）") {
+        test("the DBMS name is SQLite (for the IDE DML dialect detection)") {
             withServer { _, connection ->
                 connection.metaData.databaseProductName shouldBe "SQLite"
             }
         }
 
-        test("DBMS バージョンは実測に基づく固定値で、問い合わせは送らない") {
+        test("the DBMS version is a fixed measured value and sends no query") {
             withServer { server, connection ->
                 val metaData = connection.metaData
 
-                // D1 は sqlite_version() を SQLITE_AUTH で拒否するため、実測した機能の
-                // 有無と矛盾しない固定値を申告する（change C design.md D6）。
+                // D1 rejects sqlite_version() with SQLITE_AUTH, so a fixed value consistent with the
+                // measured features is reported (change C design.md D6).
                 metaData.databaseProductVersion shouldBe "3.45.1"
                 metaData.databaseMajorVersion shouldBe 3
                 metaData.databaseMinorVersion shouldBe 45
@@ -107,7 +106,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("接続情報を申告し、URL にトークンは含まれない") {
+        test("reports connection info and the URL has no token") {
             withServer { _, connection ->
                 val metaData = connection.metaData
 
@@ -119,8 +118,8 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("スキーマの申告") {
-        test("カタログは無く、スキーマは main の 1 件だけを申告する") {
+    context("schema reporting") {
+        test("there are no catalogs and only the single schema main") {
             withServer { _, connection ->
                 val metaData = connection.metaData
 
@@ -131,19 +130,19 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("スキーマのパターンは main に照合される") {
+        test("schema patterns are matched against main") {
             withServer { _, connection ->
                 val metaData = connection.metaData
 
                 metaData.getSchemas(null, "m%").next() shouldBe true
                 metaData.getSchemas(null, "main").next() shouldBe true
                 metaData.getSchemas(null, "other").next() shouldBe false
-                // 名前空間の扱いが素朴なホストに備え、空文字は一致とみなす。
+                // An empty string matches, for hosts that handle namespaces naively.
                 metaData.getSchemas(null, "").next() shouldBe true
             }
         }
 
-        test("スキーマ修飾の SQL を受け付けると申告する") {
+        test("reports that schema-qualified SQL is accepted") {
             withServer { _, connection ->
                 connection.metaData.supportsSchemasInTableDefinitions() shouldBe true
                 connection.metaData.supportsSchemasInDataManipulation() shouldBe true
@@ -152,8 +151,8 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("テーブルの列挙") {
-        test("テーブルとビューを名前順で返し、内部テーブルは落とす") {
+    context("listing tables") {
+        test("returns tables and views by name and drops internal tables") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
@@ -168,18 +167,18 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("スキーマパターン main で全件、他のスキーマ名では空") {
+        test("schema pattern main returns all and other schema names return nothing") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
                 connection.metaData.getTables(null, "main", null, null)
                     .readAll("TABLE_NAME").size shouldBe 3
-                // テーブル一覧はキャッシュ済みなので追加のリクエストは無い。
+                // The table list is cached, so no extra request.
                 connection.metaData.getTables(null, "other", null, null).next() shouldBe false
             }
         }
 
-        test("sqlite_master への問い合わせで列挙する") {
+        test("lists by querying sqlite_master") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
@@ -191,7 +190,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("名前パターンで絞り込める") {
+        test("can filter by name pattern") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
@@ -202,7 +201,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("型フィルタで絞り込める") {
+        test("can filter by type") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
@@ -213,7 +212,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("列構成は JDBC の規定どおり") {
+        test("the table columns follow the JDBC specification") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
 
@@ -226,7 +225,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("テーブル種別の一覧を返す") {
+        test("returns the list of table types") {
             withServer { _, connection ->
                 connection.metaData.tableTypes.readAll("TABLE_TYPE") shouldBe listOf(
                     mapOf("TABLE_TYPE" to "TABLE"),
@@ -236,8 +235,8 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("列の列挙") {
-        test("定義順・NULL 許容・既定値・JDBC 型コードを返す") {
+    context("listing columns") {
+        test("returns definition order, nullability, default value, and JDBC type code") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
                 server.enqueue(MockResponse(code = 200, body = USERS_TABLE_INFO_BODY))
@@ -277,7 +276,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("列名パターンで絞り込める") {
+        test("can filter by column name pattern") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
                 server.enqueue(MockResponse(code = 200, body = USERS_TABLE_INFO_BODY))
@@ -289,7 +288,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("列構成は JDBC の規定どおり") {
+        test("the column listing columns follow the JDBC specification") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
                 server.enqueue(MockResponse(code = 200, body = USERS_TABLE_INFO_BODY))
@@ -303,7 +302,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("テーブル名は識別子としてクォートして PRAGMA へ渡す") {
+        test("the table name is quoted as an identifier when passed to PRAGMA") {
             withServer { server, connection ->
                 server.enqueue(
                     MockResponse(
@@ -320,14 +319,14 @@ class D1DatabaseMetaDataTest : FunSpec({
                 server.takeSql()
                 val pragmaSql = server.takeSql()
                 pragmaSql shouldBe "PRAGMA table_info(\"weird\"\"name\")"
-                // 引用符が対を成していれば、識別子は途中で閉じていない。
+                // If the quotes are paired, the identifier is not closed midway.
                 pragmaSql.count { it == '"' } % 2 shouldBe 0
             }
         }
     }
 
-    context("主キーの列挙") {
-        test("複合主キーはキー定義順の KEY_SEQ で返る") {
+    context("listing primary keys") {
+        test("a composite primary key is returned with KEY_SEQ in definition order") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = COMPOSITE_PK_BODY))
 
@@ -341,7 +340,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("主キーの無いテーブルでは空") {
+        test("empty for a table without a primary key") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = EMPTY_BODY))
 
@@ -350,8 +349,8 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("外部キーの列挙") {
-        test("参照元と参照先を JDBC の列で返す") {
+    context("listing foreign keys") {
+        test("returns referencing and referenced sides in JDBC columns") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = ORDERS_FK_BODY))
 
@@ -372,7 +371,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("外部キーの無いテーブルでは空") {
+        test("empty for a table without foreign keys") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = EMPTY_BODY))
 
@@ -380,7 +379,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("参照先の列を省いた外部キーは親の主キーで補う") {
+        test("a foreign key without a referenced column is completed with the parent primary key") {
             withServer { server, connection ->
                 server.enqueue(
                     MockResponse(
@@ -400,7 +399,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("getCrossReference は親子の組で絞り込む") {
+        test("getCrossReference filters by parent and child pair") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = ORDERS_FK_BODY))
 
@@ -409,7 +408,7 @@ class D1DatabaseMetaDataTest : FunSpec({
                     .readAll("PKTABLE_NAME", "FKTABLE_NAME")
                 matching shouldBe listOf(mapOf("PKTABLE_NAME" to "users", "FKTABLE_NAME" to "orders"))
 
-                // 同じ子テーブルの外部キーはキャッシュ済みなので、追加のリクエストは無い。
+                // Foreign keys of the same child table are cached, so no extra request.
                 connection.metaData
                     .getCrossReference(null, null, "products", null, null, "orders")
                     .next() shouldBe false
@@ -417,7 +416,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("列構成は JDBC の規定どおり") {
+        test("the foreign key columns follow the JDBC specification") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = EMPTY_BODY))
 
@@ -431,8 +430,8 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("スキーマ変更への追随") {
-        test("同じテーブルの 2 回目の列挙はキャッシュから答える") {
+    context("following schema changes") {
+        test("a second listing of the same table is answered from the cache") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
                 server.enqueue(MockResponse(code = 200, body = USERS_TABLE_INFO_BODY))
@@ -440,12 +439,12 @@ class D1DatabaseMetaDataTest : FunSpec({
                 connection.metaData.getColumns(null, null, "users", null).readAll("COLUMN_NAME")
                 connection.metaData.getColumns(null, null, "users", null).readAll("COLUMN_NAME")
 
-                // sqlite_master と PRAGMA が 1 回ずつで、2 回目は往復しない。
+                // One sqlite_master query and one PRAGMA; the second call makes no round trip.
                 server.requestCount shouldBe 2
             }
         }
 
-        test("DDL の後は取り直して新しいスキーマを返す") {
+        test("after DDL it reloads and returns the new schema") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = MASTER_BODY))
                 server.enqueue(MockResponse(code = 200, body = USERS_TABLE_INFO_BODY))
@@ -473,8 +472,8 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("D1 に概念が無い列挙") {
-        test("空の結果集合を返し、例外にはしない") {
+    context("listings for concepts D1 lacks") {
+        test("returns empty result sets without throwing") {
             withServer { _, connection ->
                 val metaData = connection.metaData
 
@@ -492,7 +491,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("空でも JDBC の規定する列構成を持つ") {
+        test("even when empty they have the JDBC column layout") {
             withServer { _, connection ->
                 val metaData = connection.metaData
 
@@ -503,7 +502,7 @@ class D1DatabaseMetaDataTest : FunSpec({
             }
         }
 
-        test("能力の申告は例外にならない") {
+        test("capability reporting does not throw") {
             withServer { _, connection ->
                 val metaData = connection.metaData
 
@@ -520,21 +519,21 @@ class D1DatabaseMetaDataTest : FunSpec({
         }
     }
 
-    context("接続からの取得") {
-        test("開いている接続からはメタデータが返る") {
+    context("obtaining from a connection") {
+        test("an open connection returns metadata") {
             withServer { _, connection ->
                 connection.metaData shouldNotBe null
                 connection.metaData.driverName shouldContain "Cloudflare D1"
             }
         }
 
-        test("同じ接続では同じメタデータを返す") {
+        test("the same connection returns the same metadata") {
             withServer { _, connection ->
                 connection.metaData shouldBe connection.metaData
             }
         }
 
-        test("閉じた接続からは取得できない") {
+        test("cannot be obtained from a closed connection") {
             MockWebServer().use { server ->
                 server.start()
                 val connection = connectTo(server)

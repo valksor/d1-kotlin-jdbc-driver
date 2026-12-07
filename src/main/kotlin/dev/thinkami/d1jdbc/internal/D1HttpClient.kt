@@ -9,10 +9,10 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 
 /**
- * Cloudflare D1 の HTTP API クライアント。
+ * Client for the Cloudflare D1 HTTP API.
  *
- * JDBC は同期 API なので送信も同期で行う。読み取り専用クエリに限り 429 / 5xx を再試行する
- * （更新文の二重実行を避けるため）。[sleep] を差し替えるとテストが実時間を消費しない。
+ * JDBC is synchronous, so sending is too. 429 / 5xx are retried only for read-only queries
+ * (to avoid running an update twice). Replacing [sleep] keeps tests from spending real time.
  */
 class D1HttpClient(
     private val accountId: String,
@@ -28,8 +28,8 @@ class D1HttpClient(
     )
 
     /**
-     * [timeout] は 1 リクエストの制限時間。null なら既定値を使う。
-     * JDBC の `Statement.setQueryTimeout` を実際に効かせるために受け取る。
+     * [timeout] is the time limit per request; null uses the default.
+     * Accepted so that JDBC `Statement.setQueryTimeout` actually takes effect.
      */
     fun query(
         sql: String,
@@ -49,21 +49,21 @@ class D1HttpClient(
             if (!retryable) {
                 throw D1ServerErrorException(
                     status,
-                    "D1 API が HTTP " + status + " を返しました（更新の可能性がある文なので再試行しません）",
+                    "The D1 API returned HTTP " + status + " (not retried because the statement may write)",
                 )
             }
             if (attempts > BACKOFF_MILLIS.size) {
                 throw D1RetryExhaustedException(
                     status,
                     attempts,
-                    "D1 API が HTTP " + status + " を返し続けたため " + attempts + " 回で打ち切りました",
+                    "The D1 API kept returning HTTP " + status + "; gave up after this many attempts: " + attempts,
                 )
             }
             sleep(BACKOFF_MILLIS[attempts - 1])
         }
     }
 
-    /** トークンを漏らさないよう、接続先だけを示す。 */
+    /** Shows only the target, to avoid leaking the token. */
     override fun toString(): String = "D1HttpClient(baseUrl=" + baseUrl + ")"
 
     private fun buildRequest(sql: String, params: List<JsonValue>, timeout: Duration?): HttpRequest {
@@ -88,10 +88,10 @@ class D1HttpClient(
         try {
             httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
         } catch (e: IOException) {
-            throw D1TransportException("D1 API へのリクエストに失敗しました: " + baseUrl, e)
+            throw D1TransportException("Request to the D1 API failed: " + baseUrl, e)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw D1TransportException("D1 API へのリクエストが中断されました: " + baseUrl, e)
+            throw D1TransportException("Request to the D1 API was interrupted: " + baseUrl, e)
         }
 
     private fun interpret(status: Int, body: String): D1QueryResult {
@@ -103,21 +103,21 @@ class D1HttpClient(
         if (success == JsonBoolean(false)) {
             return D1QueryResult.Failure(
                 status,
-                listOf(D1ApiError(null, "D1 API が success:false を返しました")),
+                listOf(D1ApiError(null, "The D1 API returned success:false")),
             )
         }
         if (success != JsonBoolean(true)) {
-            throw D1ResponseFormatException("D1 API の応答に success フィールドがありません")
+            throw D1ResponseFormatException("The D1 API response has no success field")
         }
 
         val results = (root.members["result"] as? JsonArray)?.elements
-        if (results.isNullOrEmpty()) throw D1ResponseFormatException("D1 API の応答に result[0] がありません")
+        if (results.isNullOrEmpty()) throw D1ResponseFormatException("The D1 API response has no result[0]")
 
-        // 複数文リクエストでは文ごとに 1 要素返るので、順序を保ったまま全要素を読む。
+        // A multi-statement request returns one element per statement, so read them all, keeping order.
         return D1QueryResult.Success(
             results.map { element ->
                 val block = element as? JsonObject
-                    ?: throw D1ResponseFormatException("D1 API の result[] の要素がオブジェクトではありません")
+                    ?: throw D1ResponseFormatException("An element of result[] in the D1 API response is not an object")
                 D1StatementResult(readRows(block), readMeta(block))
             },
         )
@@ -127,17 +127,17 @@ class D1HttpClient(
         val root = try {
             Json.parse(body)
         } catch (e: JsonParseException) {
-            throw D1ResponseFormatException("D1 API の応答を JSON として解釈できません", e)
+            throw D1ResponseFormatException("The D1 API response cannot be parsed as JSON", e)
         }
         return root as? JsonObject
-            ?: throw D1ResponseFormatException("D1 API の応答が JSON オブジェクトではありません")
+            ?: throw D1ResponseFormatException("The D1 API response is not a JSON object")
     }
 
     private fun readErrors(root: JsonObject): List<D1ApiError> {
         val errors = root.members["errors"] as? JsonArray ?: return emptyList()
         return errors.elements.map { element ->
             val error = element as? JsonObject
-                ?: throw D1ResponseFormatException("D1 API の errors[] の要素がオブジェクトではありません")
+                ?: throw D1ResponseFormatException("An element of errors[] in the D1 API response is not an object")
             D1ApiError(
                 code = (error.members["code"] as? JsonLong)?.value?.toInt(),
                 message = (error.members["message"] as? JsonString)?.value ?: "",
@@ -149,7 +149,7 @@ class D1HttpClient(
         val results = result.members["results"] as? JsonArray ?: return emptyList()
         return results.elements.map { element ->
             (element as? JsonObject)?.members
-                ?: throw D1ResponseFormatException("D1 API の results[] の要素がオブジェクトではありません")
+                ?: throw D1ResponseFormatException("An element of results[] in the D1 API response is not an object")
         }
     }
 
@@ -176,7 +176,7 @@ class D1HttpClient(
         else -> null
     }
 
-    /** レスポンスボディの解釈より先にステータスで判定する（エラーボディが JSON とは限らないため）。 */
+    /** Judge by status before reading the body, since an error body is not necessarily JSON. */
     private fun isRetryableStatus(status: Int): Boolean = status == TOO_MANY_REQUESTS || status >= SERVER_ERROR
 
     companion object {
@@ -185,7 +185,7 @@ class D1HttpClient(
         private const val TOO_MANY_REQUESTS = 429
         private const val SERVER_ERROR = 500
 
-        /** 読み取り専用クエリの再試行間隔。要素数がそのままリトライ上限（最大 3 回）になる。 */
+        /** Retry intervals for read-only queries. The element count is the retry limit (at most 3). */
         private val BACKOFF_MILLIS = longArrayOf(250L, 500L, 1000L)
 
         private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(10)

@@ -14,11 +14,11 @@ import java.sql.ResultSet
 import java.sql.Types
 
 /**
- * 実 D1 に対するメタデータ列挙の確認。
+ * Metadata listing against a real D1.
  *
- * MockWebServer では「D1 が本当にその問い合わせを受け付けるか」を確かめられない。
- * ここでは特に `sqlite_master` への SELECT が通ること（change C design.md Open Question 2）を
- * 最初に確かめ、続けてテーブル・列・主キー・外部キーの列挙を実データで検証する。
+ * MockWebServer cannot show whether D1 really accepts these queries.
+ * First check in particular that SELECT on `sqlite_master` works (change C design.md Open Question 2),
+ * then verify table, column, primary key, and foreign key listings with real data.
  */
 @EnabledIf(RequiresD1::class)
 class D1MetaDataIntegrationTest : FunSpec({
@@ -43,7 +43,7 @@ class D1MetaDataIntegrationTest : FunSpec({
                 "CREATE TABLE $childTable (" +
                     "id INTEGER PRIMARY KEY, " +
                     "parent_id INTEGER NOT NULL REFERENCES $parentTable(id) ON DELETE CASCADE, " +
-                    "memo TEXT DEFAULT 'なし')",
+                    "memo TEXT DEFAULT 'none')",
             )
         }
     }
@@ -58,7 +58,7 @@ class D1MetaDataIntegrationTest : FunSpec({
         connection.close()
     }
 
-    test("sqlite_master への SELECT が D1 で通る") {
+    test("SELECT on sqlite_master works on D1") {
         connection.createStatement().use { statement ->
             val rs = statement.executeQuery("SELECT name, type FROM sqlite_master WHERE type = 'table'")
 
@@ -67,13 +67,13 @@ class D1MetaDataIntegrationTest : FunSpec({
         }
     }
 
-    test("DBMS 名は SQLite・バージョンは実測に基づく固定値を名乗る") {
+    test("the DBMS name is SQLite and the version is a fixed measured value") {
         connection.metaData.databaseProductName shouldBe "SQLite"
         connection.metaData.databaseProductVersion.shouldNotBeBlank()
         connection.metaData.databaseProductVersion shouldBe "3.45.1"
     }
 
-    test("D1 は sqlite_version() を拒否する（固定値を返す根拠）") {
+    test("D1 rejects sqlite_version() (the reason for the fixed value)") {
         connection.createStatement().use { statement ->
             val ex = shouldThrow<java.sql.SQLException> { statement.executeQuery("SELECT sqlite_version()") }
 
@@ -81,7 +81,7 @@ class D1MetaDataIntegrationTest : FunSpec({
         }
     }
 
-    test("テーブルが列挙され、内部テーブルは現れない") {
+    test("tables are listed and internal tables do not appear") {
         val names = connection.metaData.getTables(null, null, null, null).column("TABLE_NAME")
 
         names shouldContain parentTable
@@ -91,7 +91,7 @@ class D1MetaDataIntegrationTest : FunSpec({
         names shouldNotContain "sqlite_sequence"
     }
 
-    test("列が定義順で、型と NULL 許容とともに返る") {
+    test("columns are returned in definition order with types and nullability") {
         val rs = connection.metaData.getColumns(null, null, parentTable, null)
         val columns = buildList {
             while (rs.next()) {
@@ -113,7 +113,7 @@ class D1MetaDataIntegrationTest : FunSpec({
         columns[2].third shouldBe DatabaseMetaData.columnNullable
     }
 
-    test("主キーを取得できる") {
+    test("the primary key can be retrieved") {
         val rs = connection.metaData.getPrimaryKeys(null, null, parentTable)
 
         rs.next() shouldBe true
@@ -122,7 +122,7 @@ class D1MetaDataIntegrationTest : FunSpec({
         rs.next() shouldBe false
     }
 
-    test("外部キーを参照元・参照先とともに取得できる") {
+    test("foreign keys can be retrieved with referencing and referenced sides") {
         val rs = connection.metaData.getImportedKeys(null, null, childTable)
 
         rs.next() shouldBe true
@@ -134,11 +134,11 @@ class D1MetaDataIntegrationTest : FunSpec({
         rs.next() shouldBe false
     }
 
-    test("外部キーを持たないテーブルでは空") {
+    test("empty for a table without foreign keys") {
         connection.metaData.getImportedKeys(null, null, parentTable).next() shouldBe false
     }
 
-    test("getCrossReference は親子の組で絞り込む") {
+    test("getCrossReference filters by parent and child pair") {
         connection.metaData
             .getCrossReference(null, null, parentTable, null, null, childTable)
             .next() shouldBe true
@@ -147,7 +147,7 @@ class D1MetaDataIntegrationTest : FunSpec({
             .next() shouldBe false
     }
 
-    test("DDL の後は新しいスキーマが見える") {
+    test("the new schema is visible after DDL") {
         val added = D1TestEnvironment.tableName("meta_added")
         try {
             connection.metaData.getTables(null, null, added, null).next() shouldBe false

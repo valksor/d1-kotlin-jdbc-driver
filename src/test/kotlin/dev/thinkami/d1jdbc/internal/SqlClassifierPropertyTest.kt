@@ -9,7 +9,7 @@ import io.kotest.property.arbitrary.map
 import io.kotest.property.arbitrary.of
 import io.kotest.property.checkAll
 
-/** 空白と SQL コメントの並び。コメント中には DML キーワードも混ぜる。 */
+/** Sequences of whitespace and SQL comments, with DML keywords mixed into the comments. */
 private val ignorable: Arb<String> = Arb.list(
     Arb.of(
         " ",
@@ -21,12 +21,12 @@ private val ignorable: Arb<String> = Arb.list(
         "-- delete from t\n",
         "/* hint */",
         "/* insert update delete replace */",
-        "/*\n * 複数行\n */",
+        "/*\n * multi-line\n */",
     ),
     0..4,
 ).map { it.joinToString("") }
 
-/** 語の区切りとして安全な空白・コメント列。 */
+/** Whitespace and comment sequences that are safe as word separators. */
 private val separator: Arb<String> = ignorable.map { " " + it + " " }
 
 private fun caseVariants(word: String): Arb<String> =
@@ -41,13 +41,13 @@ private val writingKeywords: Arb<String> = Arb.of("INSERT", "UPDATE", "DELETE", 
 
 private val ddlKeywords: Arb<String> = Arb.of("CREATE", "ALTER", "DROP")
 
-/** PRAGMA 名は小文字で返る契約なので、期待値をそのまま使えるよう小文字で持つ。 */
+/** PRAGMA names are returned in lowercase by contract, so keep them lowercase to use as expected values. */
 private val pragmaNames: Arb<String> =
     Arb.of("journal_mode", "table_info", "foreign_key_list", "foreign_keys", "encoding", "user_version")
 
 class SqlClassifierPropertyTest : FunSpec({
 
-    test("先頭の空白・コメント・大文字小文字によらず SELECT / EXPLAIN は読み取り専用") {
+    test("SELECT / EXPLAIN are read-only regardless of leading whitespace, comments, and case") {
         checkAll(ignorable, readOnlyKeywords) { prefix, keyword ->
             checkAll(1, caseVariants(keyword)) { written ->
                 SqlClassifier.isReadOnly(prefix + written + " 1 FROM t") shouldBe true
@@ -55,7 +55,7 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("先頭の空白・コメント・大文字小文字によらず更新系文は非読み取り専用") {
+    test("writing statements are not read-only regardless of leading whitespace, comments, and case") {
         checkAll(ignorable, writingKeywords) { prefix, keyword ->
             checkAll(1, caseVariants(keyword)) { written ->
                 SqlClassifier.isReadOnly(prefix + written + " INTO t VALUES (1)") shouldBe false
@@ -63,7 +63,7 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("読み取り専用の CTE は語の間の空白・コメントによらず読み取り専用") {
+    test("a read-only CTE stays read-only whatever whitespace and comments separate words") {
         checkAll(ignorable, separator, separator) { prefix, s1, s2 ->
             val sql = prefix + "WITH" + s1 + "x AS (SELECT 1 AS a)" + s2 + "SELECT * FROM x"
 
@@ -71,7 +71,7 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("CTE 付き DML は語の間の空白・コメントによらず非読み取り専用") {
+    test("DML with a CTE is not read-only whatever whitespace and comments separate words") {
         checkAll(separator, separator, writingKeywords) { s1, s2, keyword ->
             checkAll(1, caseVariants(keyword)) { written ->
                 val sql = "WITH" + s1 + "x AS (SELECT 1 AS a)" + s2 + written + " INTO t SELECT a FROM x"
@@ -81,7 +81,7 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("文字列リテラル中の DML キーワードは判定を変えない") {
+    test("DML keywords in string literals do not change the result") {
         checkAll(writingKeywords, separator) { keyword, s1 ->
             val sql = "WITH x AS (SELECT '" + keyword.lowercase() + " me' AS a)" + s1 + "SELECT * FROM x"
 
@@ -89,20 +89,20 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("末尾に空白・コメントを足しても判定は変わらない") {
+    test("appending whitespace and comments does not change the result") {
         checkAll(ignorable) { suffix ->
             SqlClassifier.isReadOnly("SELECT 1 " + suffix) shouldBe true
             SqlClassifier.isReadOnly("INSERT INTO t VALUES (1) " + suffix) shouldBe false
         }
     }
 
-    test("空白とコメントだけの入力は非読み取り専用") {
+    test("input of only whitespace and comments is not read-only") {
         checkAll(ignorable) { text ->
             SqlClassifier.isReadOnly(text) shouldBe false
         }
     }
 
-    test("PRAGMA 名は前置きの空白・コメント・大文字小文字によらず取り出せる") {
+    test("the PRAGMA name is extracted regardless of leading whitespace, comments, and case") {
         checkAll(ignorable, separator, pragmaNames) { prefix, gap, name ->
             checkAll(1, caseVariants(name)) { written ->
                 SqlClassifier.pragmaName(prefix + "PRAGMA" + gap + written) shouldBe name
@@ -110,13 +110,13 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("スキーマ修飾があっても PRAGMA 名だけが返る") {
+    test("only the PRAGMA name is returned even with a schema qualifier") {
         checkAll(separator, pragmaNames) { gap, name ->
             SqlClassifier.pragmaName("PRAGMA" + gap + "main." + name) shouldBe name
         }
     }
 
-    test("DDL キーワードで始まる文は大文字小文字・前置きによらず DDL") {
+    test("statements starting with a DDL keyword are DDL regardless of case and preamble") {
         checkAll(ignorable, ddlKeywords) { prefix, keyword ->
             checkAll(1, caseVariants(keyword)) { written ->
                 SqlClassifier.isDdl(prefix + written + " TABLE t (a INTEGER)") shouldBe true
@@ -124,7 +124,7 @@ class SqlClassifierPropertyTest : FunSpec({
         }
     }
 
-    test("読み取り専用文と PRAGMA は DDL でない") {
+    test("read-only statements and PRAGMA are not DDL") {
         checkAll(ignorable, pragmaNames) { prefix, name ->
             SqlClassifier.isDdl(prefix + "SELECT 1") shouldBe false
             SqlClassifier.isDdl(prefix + "PRAGMA " + name) shouldBe false

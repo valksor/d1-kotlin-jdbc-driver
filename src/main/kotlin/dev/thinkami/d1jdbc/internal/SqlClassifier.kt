@@ -1,10 +1,10 @@
 package dev.thinkami.d1jdbc.internal
 
 /**
- * SQL 文が読み取り専用かどうかを判定する。判定結果は「リトライしてよいか」の判断だけに使う。
+ * Decides whether an SQL statement is read-only. Used only to decide whether it may be retried.
  *
- * 誤って非読み取り専用へ倒してもリトライの機会を失うだけだが、逆は更新文の二重実行を招く。
- * そのため判定は保守的に行う（判断がつかない入力は非読み取り専用とする）。
+ * Wrongly saying "not read-only" only loses a retry; the reverse runs an update twice.
+ * So the check is conservative (anything unclear is not read-only).
  */
 object SqlClassifier {
 
@@ -13,10 +13,10 @@ object SqlClassifier {
     private const val WITH = "WITH"
     private const val PRAGMA = "PRAGMA"
 
-    /** CTE の本体が更新文であることを示すキーワード。 */
+    /** Keywords indicating that the body of a CTE statement writes. */
     private val WRITING_KEYWORDS = setOf("INSERT", "UPDATE", "DELETE", "REPLACE")
 
-    /** スキーマを変えうる文の先頭キーワード。メタデータのキャッシュ破棄の合図に使う。 */
+    /** Leading keywords of statements that may change the schema. Signals metadata cache invalidation. */
     private val DDL_KEYWORDS = setOf("CREATE", "ALTER", "DROP")
 
     fun isReadOnly(sql: String): Boolean {
@@ -26,26 +26,26 @@ object SqlClassifier {
 
         return when (scanner.readWord()) {
             SELECT, EXPLAIN -> true
-            // SQLite は `WITH ... DELETE FROM ...` のような CTE 付き DML を許すため、
-            // 本体に更新系キーワードが現れたら非読み取り専用に倒す。
+            // SQLite allows DML with CTEs such as `WITH ... DELETE FROM ...`,
+            // so treat it as not read-only if a writing keyword appears in the body.
             WITH -> generateSequence { scanner.nextWord() }.none { it in WRITING_KEYWORDS }
             else -> false
         }
     }
 
     /**
-     * スキーマを変えうる文かどうか。真なら接続が抱えるメタデータのキャッシュを捨てる合図とする。
+     * Whether the statement may change the schema. If so, the connection discards its metadata cache.
      *
-     * 取りこぼすと古いスキーマを見せてしまうため、判定は寛容に（DDL 寄りに）行う。
-     * 誤って真に倒しても、余分にメタデータを取り直すだけで害が無い。
+     * A miss would show a stale schema, so the check is lenient (leans toward DDL).
+     * A false positive only reloads metadata, which is harmless.
      */
     fun isDdl(sql: String): Boolean = firstKeyword(sql) in DDL_KEYWORDS
 
     /**
-     * PRAGMA 文ならその PRAGMA 名（小文字）を返し、そうでなければ null を返す。
+     * Returns the PRAGMA name (lowercase) for a PRAGMA statement, otherwise null.
      *
-     * `PRAGMA main.journal_mode` のようなスキーマ修飾は、D1 に単一スキーマしか無いため
-     * スキーマ名を捨てて PRAGMA 名だけを見る。
+     * D1 has a single schema, so a schema qualifier such as `PRAGMA main.journal_mode`
+     * is dropped and only the PRAGMA name is used.
      */
     fun pragmaName(sql: String): String? {
         val scanner = SqlScanner(sql)
@@ -65,13 +65,13 @@ object SqlClassifier {
 }
 
 /**
- * 語の並びを取り出すスキャナ。文字列リテラル・引用符付き識別子・コメントの中身は語として扱わない。
+ * Scanner that yields words. Contents of string literals, quoted identifiers, and comments are not words.
  */
 private class SqlScanner(private val sql: String) {
 
     private var index = 0
 
-    /** 空白と SQL コメント（`--` 行・`/* */` ブロック）を読み飛ばす。 */
+    /** Skips whitespace and SQL comments (`--` line and `/* */` block). */
     fun skipIgnorable() {
         while (index < sql.length) {
             val c = sql[index]
@@ -86,7 +86,7 @@ private class SqlScanner(private val sql: String) {
                 c == '/' && sql.startsWith("/*", index) -> {
                     index += 2
                     val end = sql.indexOf("*/", index)
-                    // 閉じられていないコメントは末尾まで読み飛ばす（語は得られない）。
+                    // An unterminated comment is skipped to the end (yielding no words).
                     index = if (end < 0) sql.length else end + 2
                 }
 
@@ -97,13 +97,13 @@ private class SqlScanner(private val sql: String) {
 
     fun atWordStart(): Boolean = index < sql.length && isWordStart(sql[index])
 
-    /** 空白・コメントを読み飛ばした先に語があれば読む。無ければ null。 */
+    /** Skips whitespace and comments, then reads a word if there is one; otherwise null. */
     fun readWordAfterIgnorable(): String? {
         skipIgnorable()
         return if (atWordStart()) readWord() else null
     }
 
-    /** 空白・コメントを読み飛ばした先が [expected] なら消費して true。 */
+    /** Skips whitespace and comments; consumes [expected] if next and returns true. */
     fun consumeIfNext(expected: Char): Boolean {
         skipIgnorable()
         if (index >= sql.length || sql[index] != expected) return false
@@ -117,7 +117,6 @@ private class SqlScanner(private val sql: String) {
         return sql.substring(start, index).uppercase()
     }
 
-    /** 次の語を返す。語がもう無ければ null。 */
     fun nextWord(): String? {
         while (true) {
             skipIgnorable()
@@ -135,7 +134,7 @@ private class SqlScanner(private val sql: String) {
         }
     }
 
-    /** 数値リテラルを 1 つの塊として読み飛ばす（`1e5` が語 `E5` に化けるのを防ぐ）。 */
+    /** Skips a numeric literal as one unit (so `1e5` does not yield the word `E5`). */
     private fun skipWordParts() {
         while (index < sql.length && isWordPart(sql[index])) index++
     }
@@ -146,7 +145,7 @@ private class SqlScanner(private val sql: String) {
             val c = sql[index]
             index++
             if (c != close) continue
-            // 同じ記号で囲む場合、記号の 2 連続はエスケープ（`it''s` 等）。
+            // When quoted with the same character, a doubled character is an escape (`it''s`).
             if (open == close && index < sql.length && sql[index] == close) {
                 index++
                 continue

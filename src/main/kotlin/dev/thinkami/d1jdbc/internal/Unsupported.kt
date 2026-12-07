@@ -6,17 +6,17 @@ import java.sql.ResultSetMetaData
 import java.sql.Statement
 
 /*
- * JDBC の各インターフェースについて「全メソッドが未実装」な委譲先を定義する。
+ * Defines, for each JDBC interface, a delegate in which every method is unimplemented.
  *
- * 本体クラス（D1Connection など）はこれを `by` で委ね、サポートするメソッドだけを override する。
- * こうすると「何を実装したか」がクラス本体を見るだけで分かり、実装漏れが黙って null や 0 を
- * 返す事故も起きない（change B design.md D6）。
+ * Implementation classes (D1Connection etc.) delegate to these with `by` and override only
+ * supported methods. The class body alone then shows what is implemented, and a missing method
+ * can never silently return null or 0 (change B design.md D6).
  *
- * 中身は機械的な定型なので引数名は p0, p1, ... とし、意味のある名前は本体クラス側で与える。
- * 例外は JDK が定義した挙動で足りるメソッド（beginRequest / endRequest の no-op ヒントと
- * enquote 系のユーティリティ）だけで、これらは JDK の default 実装をそのまま使う。
+ * The contents are mechanical boilerplate, so parameters are p0, p1, ...; meaningful names are
+ * given in the implementation classes. The exceptions are methods where the JDK behavior suffices
+ * (the no-op hints beginRequest / endRequest and the enquote utilities), which keep the JDK default.
  */
-/** [java.sql.Connection] の全メソッドを未実装として拒否する委譲先。 */
+/** Delegate that rejects every [java.sql.Connection] method as unimplemented. */
 object UnsupportedConnection : Connection {
 
     override fun abort(p0: java.util.concurrent.Executor?) =
@@ -195,7 +195,7 @@ object UnsupportedConnection : Connection {
 
 }
 
-/** [java.sql.Statement] の全メソッドを未実装として拒否する委譲先。 */
+/** Delegate that rejects every [java.sql.Statement] method as unimplemented. */
 object UnsupportedStatement : Statement {
 
     override fun addBatch(p0: String?) =
@@ -356,7 +356,7 @@ object UnsupportedStatement : Statement {
 
 }
 
-/** [java.sql.ResultSet] の全メソッドを未実装として拒否する委譲先。 */
+/** Delegate that rejects every [java.sql.ResultSet] method as unimplemented. */
 object UnsupportedResultSet : ResultSet {
 
     override fun absolute(p0: Int): Boolean =
@@ -946,7 +946,7 @@ object UnsupportedResultSet : ResultSet {
 
 }
 
-/** [java.sql.ResultSetMetaData] の全メソッドを未実装として拒否する委譲先。 */
+/** Delegate that rejects every [java.sql.ResultSetMetaData] method as unimplemented. */
 object UnsupportedResultSetMetaData : ResultSetMetaData {
 
     override fun getCatalogName(p0: Int): String? =

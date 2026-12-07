@@ -17,30 +17,30 @@ private const val THREE_ROWS_BODY = """
 """
 
 /**
- * JetBrains IDE が結果グリッドやイントロスペクションの前後で呼ぶ、設定・状態問い合わせの確認。
+ * Checks the settings and state queries JetBrains IDEs make around result grids and introspection.
  *
- * これらが `SQLFeatureNotSupportedException` になると IDE の操作がそこで止まるため、
- * 「D1 で答えられるものは答える／答えられないものは黙って偽らない」という線引きを固定する。
+ * A `SQLFeatureNotSupportedException` from any of these stops the IDE operation there, so this pins
+ * the line: answer what D1 can answer, and never silently fake what it cannot.
  */
 class D1JdbcSurfaceTest : FunSpec({
 
-    context("接続の設定と状態") {
-        test("カタログは null、スキーマは main を返し、設定要求は無視する") {
+    context("connection settings and state") {
+        test("catalog is null, schema is main, and set requests are ignored") {
             withServer { _, connection ->
                 connection.catalog shouldBe null
                 connection.schema shouldBe "main"
-                connection.catalog = "何か"
-                connection.schema = "何か"
+                connection.catalog = "anything"
+                connection.schema = "anything"
                 connection.catalog shouldBe null
                 connection.schema shouldBe "main"
             }
         }
 
-        test("標準の隔離水準の設定は受理し、問い合わせは実態の TRANSACTION_NONE を返す") {
+        test("setting a standard isolation level is accepted and the query reports the actual TRANSACTION_NONE") {
             withServer { _, connection ->
                 connection.transactionIsolation shouldBe Connection.TRANSACTION_NONE
 
-                // DataGrip はグリッド Submit のトランザクション開始時に隔離水準も設定する。
+                // DataGrip also sets the isolation level when starting the transaction for a grid Submit.
                 connection.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
                 connection.transactionIsolation = Connection.TRANSACTION_SERIALIZABLE
                 connection.transactionIsolation = Connection.TRANSACTION_NONE
@@ -50,7 +50,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("カーソル保持はコミット時クローズのみ") {
+        test("cursor holdability is close-at-commit only") {
             withServer { _, connection ->
                 connection.holdability shouldBe ResultSet.CLOSE_CURSORS_AT_COMMIT
                 connection.holdability = ResultSet.CLOSE_CURSORS_AT_COMMIT
@@ -61,17 +61,17 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("クライアント情報と型マップは空、nativeSQL は SQL をそのまま返す") {
+        test("client info and type map are empty and nativeSQL returns the SQL unchanged") {
             withServer { _, connection ->
                 connection.clientInfo.isEmpty shouldBe true
-                connection.getClientInfo("何か") shouldBe null
+                connection.getClientInfo("anything") shouldBe null
                 connection.typeMap.isEmpty() shouldBe true
                 connection.nativeSQL("SELECT {fn now()}") shouldBe "SELECT {fn now()}"
                 connection.networkTimeout shouldBe 0
             }
         }
 
-        test("自分自身へのアンラップだけを受け付ける") {
+        test("only unwrapping to itself is accepted") {
             withServer { _, connection ->
                 connection.isWrapperFor(Connection::class.java) shouldBe true
                 connection.unwrap(Connection::class.java) shouldBe connection
@@ -82,8 +82,8 @@ class D1JdbcSurfaceTest : FunSpec({
         }
     }
 
-    context("結果集合の種別指定") {
-        test("前方向・読み取り専用なら文を生成できる") {
+    context("result set type selection") {
+        test("forward-only read-only statements can be created") {
             withServer { _, connection ->
                 connection.createStatement(
                     ResultSet.TYPE_FORWARD_ONLY,
@@ -102,7 +102,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("スクロール可能・更新可能は黙って格下げせず断る") {
+        test("scrollable and updatable are refused rather than silently downgraded") {
             withServer { _, connection ->
                 shouldThrow<SQLException> {
                     connection.createStatement(ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY)
@@ -116,7 +116,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("列を指定した生成キーの要求も準備済み文になる") {
+        test("requesting generated keys by column also yields a prepared statement") {
             withServer { server, connection ->
                 server.enqueue(
                     MockResponse(
@@ -136,8 +136,8 @@ class D1JdbcSurfaceTest : FunSpec({
         }
     }
 
-    context("文の設定") {
-        test("最大行数は実際に効き、超えた行は返さない") {
+    context("statement settings") {
+        test("max rows takes effect and excess rows are not returned") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -151,7 +151,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("最大行数 0 は制限なし") {
+        test("max rows 0 means no limit") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -165,7 +165,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("クエリタイムアウトと取得件数は覚えて申告する") {
+        test("query timeout and fetch size are stored and reported") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
 
@@ -176,7 +176,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("負の設定値は拒否する") {
+        test("negative settings are rejected") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
 
@@ -186,7 +186,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("結果集合の種別と取得方向を申告する") {
+        test("reports result set type and fetch direction") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
 
@@ -202,7 +202,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("ヒント系の設定は受け取っても挙動を偽らない") {
+        test("accepting hint settings does not fake behavior") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
 
@@ -215,7 +215,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("次の結果への移動は現在の結果の扱いを問わず false") {
+        test("moving to the next result is false however the current result is handled") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -226,8 +226,8 @@ class D1JdbcSurfaceTest : FunSpec({
         }
     }
 
-    context("結果集合の状態") {
-        test("カーソル位置を問い合わせられる") {
+    context("result set state") {
+        test("the cursor position can be queried") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_ROWS_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id FROM t")
@@ -250,7 +250,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("空の結果集合では手前も末尾も後も無い") {
+        test("an empty result set has no before-first, last, or after-last") {
             withServer { server, connection ->
                 server.enqueue(
                     MockResponse(
@@ -267,7 +267,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("種別と取得方向を申告する") {
+        test("the result set reports type and fetch direction") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_ROWS_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id FROM t")
@@ -282,7 +282,7 @@ class D1JdbcSurfaceTest : FunSpec({
             }
         }
 
-        test("閉じた結果集合への状態問い合わせは例外") {
+        test("state queries on a closed result set throw") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_ROWS_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id FROM t")

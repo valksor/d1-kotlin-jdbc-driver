@@ -22,7 +22,7 @@ private const val SUCCESS_BODY = """
   "result": [
     {
       "results": [
-        {"id": 1, "name": "太郎", "score": 1.5},
+        {"id": 1, "name": "Zoë", "score": 1.5},
         {"id": 2, "name": null, "score": 2.0}
       ],
       "success": true,
@@ -63,8 +63,8 @@ private fun withClient(block: Fixture.() -> Unit) {
 
 class D1HttpClientTest : FunSpec({
 
-    context("クエリリクエストの構築") {
-        test("エンドポイント・認証ヘッダー・JSON ボディ") {
+    context("building the query request") {
+        test("endpoint, authorization header, and JSON body") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = SUCCESS_BODY))
 
@@ -84,7 +84,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("パラメータなしのクエリでも params は空配列で送る") {
+        test("a query without parameters still sends an empty params array") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = SUCCESS_BODY))
 
@@ -96,8 +96,8 @@ class D1HttpClientTest : FunSpec({
         }
     }
 
-    context("成功レスポンスのモデル化") {
-        test("行データと meta を取り出す") {
+    context("modeling successful responses") {
+        test("extracts row data and meta") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = SUCCESS_BODY))
 
@@ -106,7 +106,7 @@ class D1HttpClientTest : FunSpec({
                 result.rows.size shouldBe 2
                 result.rows[0] shouldBe mapOf(
                     "id" to JsonLong(1),
-                    "name" to JsonString("太郎"),
+                    "name" to JsonString("Zoë"),
                     "score" to JsonDouble(1.5),
                 )
                 result.rows[1]["name"] shouldBe JsonNull
@@ -118,7 +118,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("meta のフィールド欠落に耐える") {
+        test("tolerates missing meta fields") {
             withClient {
                 server.enqueue(
                     MockResponse(
@@ -134,7 +134,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("meta 自体が無くても成功として扱う") {
+        test("a missing meta is still a success") {
             withClient {
                 server.enqueue(
                     MockResponse(code = 200, body = """{"success":true,"errors":[],"result":[{"results":[]}]}"""),
@@ -145,8 +145,8 @@ class D1HttpClientTest : FunSpec({
         }
     }
 
-    context("API エラーのモデル化") {
-        test("errors[] を保持した失敗を返す") {
+    context("modeling API errors") {
+        test("returns a failure that keeps errors[]") {
             withClient {
                 server.enqueue(MockResponse(code = 400, body = ERROR_BODY))
 
@@ -159,7 +159,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("HTTP 200 でも success:false なら失敗") {
+        test("success:false is a failure even with HTTP 200") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = ERROR_BODY))
 
@@ -169,7 +169,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("認証エラーの HTTP ステータスを失敗結果に伝える") {
+        test("the HTTP status of an authentication error reaches the failure result") {
             withClient {
                 server.enqueue(
                     MockResponse(
@@ -184,7 +184,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("JSON として不正なボディは解釈不能として失敗する") {
+        test("a body that is not valid JSON fails as uninterpretable") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = "<html>gateway</html>"))
 
@@ -192,7 +192,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("期待した構造でないボディは解釈不能として失敗する") {
+        test("a body without the expected structure fails as uninterpretable") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = """{"success":true}"""))
 
@@ -200,7 +200,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("静かに空結果扱いにしない") {
+        test("it is not silently treated as an empty result") {
             withClient {
                 server.enqueue(MockResponse(code = 200, body = """{"unexpected":1}"""))
 
@@ -209,8 +209,8 @@ class D1HttpClientTest : FunSpec({
         }
     }
 
-    context("読み取り専用クエリのリトライ") {
-        test("429 の後に成功する SELECT は送信 2 回") {
+    context("retrying read-only queries") {
+        test("a SELECT succeeding after 429 is sent twice") {
             withClient {
                 server.enqueue(MockResponse(code = 429, body = "rate limited"))
                 server.enqueue(MockResponse(code = 200, body = SUCCESS_BODY))
@@ -222,7 +222,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("5xx が続くと初回 + リトライ 3 回の計 4 回で枯渇する") {
+        test("persistent 5xx exhausts after 4 attempts (initial plus 3 retries)") {
             withClient {
                 repeat(4) { server.enqueue(MockResponse(code = 503, body = "unavailable")) }
 
@@ -235,7 +235,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("INSERT は 503 でもリトライしない") {
+        test("INSERT is not retried even on 503") {
             withClient {
                 server.enqueue(MockResponse(code = 503, body = "unavailable"))
 
@@ -247,7 +247,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("CTE 付き DML もリトライしない") {
+        test("DML with a CTE is not retried either") {
             withClient {
                 server.enqueue(MockResponse(code = 500, body = "boom"))
 
@@ -259,7 +259,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("4xx はリトライしない") {
+        test("4xx is not retried") {
             withClient {
                 server.enqueue(MockResponse(code = 400, body = ERROR_BODY))
 
@@ -271,8 +271,8 @@ class D1HttpClientTest : FunSpec({
         }
     }
 
-    context("シークレットの非漏洩") {
-        test("失敗結果・例外・クライアントの文字列化にトークンが含まれない") {
+    context("no secret leakage") {
+        test("the string forms of failure results, exceptions, and the client do not contain the token") {
             withClient {
                 server.enqueue(
                     MockResponse(
@@ -288,7 +288,7 @@ class D1HttpClientTest : FunSpec({
             }
         }
 
-        test("リトライ枯渇例外にトークンが含まれない") {
+        test("the retry exhaustion exception does not contain the token") {
             withClient {
                 repeat(4) { server.enqueue(MockResponse(code = 500, body = API_TOKEN)) }
 
@@ -300,8 +300,8 @@ class D1HttpClientTest : FunSpec({
         }
     }
 
-    context("接続できない場合") {
-        test("輸送層の失敗は D1TransportException になる") {
+    context("when unable to connect") {
+        test("a transport failure becomes D1TransportException") {
             val server = MockWebServer()
             server.start()
             val baseUrl = server.url("/").toString().removeSuffix("/")

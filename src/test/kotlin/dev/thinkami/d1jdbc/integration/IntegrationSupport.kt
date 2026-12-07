@@ -9,11 +9,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 
 /**
- * 実 D1 に接続する統合テストの土台。
+ * Base for integration tests that connect to a real D1.
  *
- * 接続情報は環境変数からのみ読み、値をログ・例外メッセージ・アサーションに載せない。
- * 環境変数が無い開発環境と CI では [RequiresD1] によりスペックごと無効化されるため、
- * `./gradlew test` の常時緑は崩れない。
+ * Credentials come only from environment variables and are never put in logs, exception messages, or assertions.
+ * Without them (development machines, CI) [RequiresD1] disables the specs entirely,
+ * so `./gradlew test` always stays green.
  */
 object D1TestEnvironment {
 
@@ -21,7 +21,7 @@ object D1TestEnvironment {
     const val API_TOKEN_VAR = "CLOUDFLARE_API_TOKEN"
     const val DATABASE_ID_VAR = "CLOUDFLARE_D1_DATABASE_ID"
 
-    /** 統合テストを実行できる環境かどうか。トークンの有無をゲートにする（PLAN.md §6-3）。 */
+    /** Whether integration tests can run here, gated on the presence of the token (PLAN.md §6-3). */
     fun isAvailable(): Boolean = listOf(ACCOUNT_ID_VAR, API_TOKEN_VAR, DATABASE_ID_VAR)
         .all { !System.getenv(it).isNullOrBlank() }
 
@@ -35,7 +35,6 @@ object D1TestEnvironment {
         return DriverManager.getConnection(url(), properties)
     }
 
-    /** 不正なトークンでの接続（異常系の確認用）。 */
     fun connectWithBadToken(): Connection {
         val properties = Properties().apply {
             setProperty("user", require(ACCOUNT_ID_VAR))
@@ -45,24 +44,24 @@ object D1TestEnvironment {
     }
 
     /**
-     * 衝突と消し残しに耐えるテーブル名を作る。
-     * `it_` 接頭辞は teardown 漏れを後から掃除できるようにするための目印（PLAN.md §6）。
+     * Builds a table name that tolerates collisions and leftovers.
+     * The `it_` prefix marks tables so that missed teardowns can be cleaned up later (PLAN.md §6).
      */
     fun tableName(label: String): String =
         "it_" + label + "_" + java.lang.Long.toString(runId, 36) + "_" + counter.incrementAndGet()
 
-    /** 値そのものは返さず、欠けていれば変数名だけを示して失敗させる。 */
+    /** Never returns the value in messages; if missing, fails naming only the variable. */
     private fun require(name: String): String =
         System.getenv(name)?.takeIf { it.isNotBlank() }
-            ?: error("環境変数 " + name + " が設定されていません")
+            ?: error("Environment variable " + name + " is not set")
 
-    /** 実行ごとに変わる識別子。並行実行や消し残しがあっても名前が衝突しない。 */
+    /** Identifier that changes per run, so names do not collide with parallel runs or leftovers. */
     private val runId: Long = System.nanoTime()
 
     private val counter = AtomicInteger()
 }
 
-/** 接続情報の環境変数が揃っているときだけスペックを有効にする。 */
+/** Enables specs only when the connection environment variables are all present. */
 class RequiresD1 : Condition {
     override fun evaluate(kclass: KClass<out Spec>): Boolean = D1TestEnvironment.isAvailable()
 }

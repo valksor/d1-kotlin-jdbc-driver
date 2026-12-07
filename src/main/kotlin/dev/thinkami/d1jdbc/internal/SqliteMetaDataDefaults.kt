@@ -6,19 +6,19 @@ import java.sql.ResultSet
 import java.sql.RowIdLifetime
 
 /**
- * SQL 方言・識別子の扱い・上限値といった「能力の申告」だけを答える土台。
+ * Base that answers only capability questions: SQL dialect, identifier handling, and limits.
  *
- * JetBrains IDE はイントロスペクションの前後でこれらを大量に呼ぶ。1 つでも
- * `SQLFeatureNotSupportedException` を返すとそこで読み込みが止まるため、
- * D1（SQLite）として正しい値を返しきることを優先する。値は D1 の実際の挙動に基づき、
- * 分からないものは JDBC が「不明」と定めた値（上限 0 など）にする。
+ * JetBrains IDEs call many of these around introspection. A single
+ * `SQLFeatureNotSupportedException` stops loading right there, so returning correct values for
+ * D1 (SQLite) across the board comes first. Values reflect actual D1 behavior; unknown ones use
+ * what JDBC defines as "unknown" (for example a limit of 0).
  *
- * スキーマの列挙のように接続を必要とする問い合わせは
- * [dev.thinkami.d1jdbc.D1DatabaseMetaData] が受け持つ。ここは接続を持たない。
+ * Queries that need a connection, such as schema listings, are handled by
+ * [dev.thinkami.d1jdbc.D1DatabaseMetaData]. This class holds no connection.
  */
 abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData by UnsupportedDatabaseMetaData {
 
-    // --- 識別子と語彙 ---
+    // --- Identifiers and vocabulary ---
 
     override fun getIdentifierQuoteString(): String = "\""
 
@@ -36,7 +36,7 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun isCatalogAtStart(): Boolean = true
 
-    /** SQLite は識別子の大文字小文字を保持したまま、照合では区別しない。 */
+    /** SQLite preserves identifier case but compares case-insensitively. */
     override fun supportsMixedCaseIdentifiers(): Boolean = false
 
     override fun supportsMixedCaseQuotedIdentifiers(): Boolean = false
@@ -65,7 +65,7 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
     override fun getTimeDateFunctions(): String =
         "date,datetime,julianday,strftime,time,unixepoch"
 
-    // --- SQL 文法のサポート ---
+    // --- SQL grammar support ---
 
     override fun supportsColumnAliasing(): Boolean = true
 
@@ -147,11 +147,11 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun usesLocalFilePerTable(): Boolean = false
 
-    // --- カタログ・スキーマ ---
+    // --- Catalogs and schemas ---
     //
-    // カタログは持たない。スキーマは単一の `main` を申告する（SQLite は `main.t` の
-    // 修飾を DML・テーブル定義・索引定義で受け付ける）。ここを「非対応」と申告すると、
-    // IDE がスキーマの列挙自体を行わずツリーが空になる。
+    // No catalogs. A single schema `main` is reported (SQLite accepts the `main.t` qualifier
+    // in DML, table definitions, and index definitions). Reporting "unsupported" here makes
+    // the IDE skip schema listing altogether, leaving the tree empty.
 
     override fun supportsCatalogsInDataManipulation(): Boolean = false
 
@@ -173,7 +173,7 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun supportsSchemasInTableDefinitions(): Boolean = true
 
-    // --- 手続き・高度な機能（D1 の HTTP API には無い） ---
+    // --- Procedures and advanced features (absent from the D1 HTTP API) ---
 
     override fun supportsStoredProcedures(): Boolean = false
 
@@ -201,16 +201,16 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun doesMaxRowSizeIncludeBlobs(): Boolean = false
 
-    // --- バッチと生成キー ---
+    // --- Batches and generated keys ---
 
     override fun supportsBatchUpdates(): Boolean = true
 
     override fun supportsGetGeneratedKeys(): Boolean = true
 
-    /** 生成キーは実行時に明示的に要求したときだけ返す（[java.sql.Statement.RETURN_GENERATED_KEYS]）。 */
+    /** Generated keys are returned only when explicitly requested at execution ([java.sql.Statement.RETURN_GENERATED_KEYS]). */
     override fun generatedKeyAlwaysReturned(): Boolean = false
 
-    // --- トランザクション（D1 の HTTP API は接続をまたぐトランザクションを持たない） ---
+    // --- Transactions (the D1 HTTP API has no transactions spanning connections) ---
 
     override fun supportsTransactions(): Boolean = false
 
@@ -240,7 +240,7 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun autoCommitFailureClosesAllResultSets(): Boolean = false
 
-    // --- 結果集合（前方向・読み取り専用のみ） ---
+    // --- Result sets (forward-only and read-only only) ---
 
     override fun supportsResultSetType(type: Int): Boolean = type == ResultSet.TYPE_FORWARD_ONLY
 
@@ -272,7 +272,7 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun getRowIdLifetime(): RowIdLifetime = RowIdLifetime.ROWID_UNSUPPORTED
 
-    // --- 上限値（0 は「不明または上限なし」を意味する JDBC の約束） ---
+    // --- Limits (by JDBC convention, 0 means unknown or unlimited) ---
 
     override fun getMaxBinaryLiteralLength(): Int = 0
 
@@ -316,7 +316,7 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
 
     override fun getMaxLogicalLobSize(): Long = 0
 
-    // --- JDBC 自体のバージョン ---
+    // --- Version of JDBC itself ---
 
     override fun getJDBCMajorVersion(): Int = 4
 
@@ -327,8 +327,8 @@ abstract class SqliteMetaDataDefaults internal constructor() : DatabaseMetaData 
     private companion object {
 
         /**
-         * SQLite の予約語のうち、SQL:2003 に無いもの。
-         * IDE のエディタが識別子のクォート要否を判断するのに使う。
+         * SQLite reserved words that are not in SQL:2003.
+         * IDE editors use this to decide whether identifiers need quoting.
          */
         const val SQLITE_KEYWORDS: String =
             "ABORT,ATTACH,AUTOINCREMENT,CONFLICT,DATABASE,DETACH,EXCLUSIVE,EXPLAIN,FAIL," +

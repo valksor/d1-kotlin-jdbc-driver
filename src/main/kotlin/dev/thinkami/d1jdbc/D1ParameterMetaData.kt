@@ -5,13 +5,13 @@ import java.sql.SQLException
 import java.sql.Types
 
 /**
- * 準備済み文のパラメータに関する申告。
+ * Reports on the parameters of a prepared statement.
  *
- * D1 はパラメータの型情報を一切返さないため、確実に分かるのは個数
- * （SQL 中のプレースホルダの数）だけ。型に関する問い合わせには JDBC が
- * 「不明」を表すために用意した値を返し、例外にはしない
- * （JetBrains IDE はグリッド Submit の準備中にここを呼びうるため、
- * 例外にすると編集経路が止まる）。
+ * D1 returns no parameter type information, so only the count (the number of placeholders in the
+ * SQL) is certain. Type queries return the values JDBC provides for "unknown"
+ * instead of throwing,
+ * because JetBrains IDEs may call these while preparing a grid Submit,
+ * and an exception would stop the editing path.
  */
 class D1ParameterMetaData internal constructor(
     private val parameterCount: Int,
@@ -24,7 +24,7 @@ class D1ParameterMetaData internal constructor(
         return ParameterMetaData.parameterNullableUnknown
     }
 
-    /** 型が不明である以上、符号の有無も分からない。控えめに false を返す。 */
+    /** With the type unknown, signedness is unknown too. Conservatively false. */
     override fun isSigned(param: Int): Boolean {
         requireInRange(param)
         return false
@@ -55,7 +55,7 @@ class D1ParameterMetaData internal constructor(
         return java.lang.Object::class.java.name
     }
 
-    /** D1 のパラメータは入力のみ（OUT パラメータを持つ構文が無い）。 */
+    /** D1 parameters are input only (no syntax has OUT parameters). */
     override fun getParameterMode(param: Int): Int {
         requireInRange(param)
         return ParameterMetaData.parameterModeIn
@@ -65,7 +65,7 @@ class D1ParameterMetaData internal constructor(
 
     override fun <T : Any?> unwrap(iface: Class<T>?): T {
         if (iface == null || !iface.isInstance(this)) {
-            throw SQLException("このパラメータメタデータは " + iface?.name + " として扱えません", "0A000")
+            throw SQLException("This parameter metadata cannot be used as " + iface?.name, "0A000")
         }
         return iface.cast(this)
     }
@@ -75,7 +75,7 @@ class D1ParameterMetaData internal constructor(
     private fun requireInRange(param: Int) {
         if (param < 1 || param > parameterCount) {
             throw SQLException(
-                "パラメータ番号 " + param + " は範囲外です（1〜" + parameterCount + "）",
+                "Parameter index " + param + " is out of range (1 to " + parameterCount + ")",
                 "07009",
             )
         }

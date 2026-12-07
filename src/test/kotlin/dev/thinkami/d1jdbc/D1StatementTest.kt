@@ -12,8 +12,8 @@ import java.sql.SQLSyntaxErrorException
 
 private const val TWO_ROWS_BODY = """
 {"success":true,"errors":[],"result":[{"results":[
-  {"id":1,"name":"太郎"},
-  {"id":2,"name":"次郎"}
+  {"id":1,"name":"Zoë"},
+  {"id":2,"name":"Chloé"}
 ],"meta":{"rows_read":2}}]}
 """
 
@@ -35,8 +35,8 @@ private const val SYNTAX_ERROR_BODY = """
 
 class D1StatementTest : FunSpec({
 
-    context("クエリの実行") {
-        test("行のある SELECT は結果集合を返す") {
+    context("query execution") {
+        test("a SELECT with rows returns a result set") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
 
@@ -46,12 +46,12 @@ class D1StatementTest : FunSpec({
                 rs.next() shouldBe true
                 rs.getInt("id") shouldBe 1
                 rs.next() shouldBe true
-                rs.getString("name") shouldBe "次郎"
+                rs.getString("name") shouldBe "Chloé"
                 rs.next() shouldBe false
             }
         }
 
-        test("行のない SELECT でも空の結果集合を返す") {
+        test("a SELECT without rows still returns an empty result set") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = NO_ROWS_BODY))
 
@@ -62,7 +62,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("D1 のエラーは 42000 で伝わる") {
+        test("D1 errors surface as 42000") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 400, body = SYNTAX_ERROR_BODY))
 
@@ -77,8 +77,8 @@ class D1StatementTest : FunSpec({
         }
     }
 
-    context("更新文の実行") {
-        test("meta.changes を変更行数として返す") {
+    context("update execution") {
+        test("returns meta.changes as the changed row count") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = CHANGES_BODY))
 
@@ -86,7 +86,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("変更行数が返らない文は 0") {
+        test("0 when no changed row count comes back") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = NO_META_BODY))
 
@@ -95,8 +95,8 @@ class D1StatementTest : FunSpec({
         }
     }
 
-    context("汎用実行と結果の取り出し") {
-        test("SELECT は true を返し、更新件数は -1") {
+    context("generic execute and retrieving results") {
+        test("SELECT returns true and update count -1") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -108,7 +108,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("行が 0 件の SELECT でも結果集合ありと判定する") {
+        test("a SELECT with zero rows still counts as having a result set") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = NO_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -119,7 +119,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("UPDATE は false を返し、更新件数を返す") {
+        test("UPDATE returns false and the update count") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = CHANGES_BODY))
                 val statement = connection.createStatement()
@@ -131,7 +131,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("次の結果は常に無く、現在の結果集合は閉じられる") {
+        test("there is never a next result and the current result set is closed") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -145,8 +145,8 @@ class D1StatementTest : FunSpec({
         }
     }
 
-    context("ライフサイクル") {
-        test("文を閉じると結果集合も閉じる") {
+    context("lifecycle") {
+        test("closing a statement closes its result set") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -159,7 +159,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("再実行すると前の結果集合は閉じられる") {
+        test("re-execution closes the previous result set") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
@@ -173,7 +173,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("閉じた文では実行できない") {
+        test("a closed statement cannot execute") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
                 statement.close()
@@ -184,7 +184,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("close は冪等") {
+        test("close is idempotent") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
 
@@ -195,15 +195,15 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("文から接続を取り出せる") {
+        test("the connection can be obtained from a statement") {
             withServer { _, connection ->
                 connection.createStatement().connection shouldBe connection
             }
         }
     }
 
-    context("警告チェーン") {
-        test("文と結果集合の警告は常に無く、null を返す") {
+    context("warning chain") {
+        test("statements and result sets never have warnings and return null") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
                 val statement = connection.createStatement()
@@ -216,7 +216,7 @@ class D1StatementTest : FunSpec({
             }
         }
 
-        test("閉じた文・結果集合の警告チェーンは例外") {
+        test("the warning chain of a closed statement or result set throws") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_ROWS_BODY))
                 val statement = connection.createStatement()

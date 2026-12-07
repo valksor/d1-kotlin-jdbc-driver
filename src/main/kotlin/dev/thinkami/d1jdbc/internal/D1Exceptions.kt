@@ -8,11 +8,11 @@ import java.sql.SQLSyntaxErrorException
 import java.sql.SQLTransientConnectionException
 
 /**
- * 内部層の失敗を JDBC の例外へ変換する。
+ * Converts internal-layer failures into JDBC exceptions.
  *
- * 利用者が「自分の設定の問題か・トークンの問題か・SQL の問題か・再試行で直るか」を
- * 例外の型と SQLState から判断できるようにするのがこの層の役目
- * （対応表は change B design.md §1-3）。
+ * This layer lets users tell from the exception type and SQLState whether the problem is their
+ * configuration, the token, the SQL, or something a retry would fix
+ * (mapping table in change B design.md §1-3).
  */
 object D1Exceptions {
 
@@ -26,34 +26,33 @@ object D1Exceptions {
     private const val UNAUTHORIZED = 401
     private const val FORBIDDEN = 403
 
-    /** D1 API が返した失敗を変換する。 */
     fun of(failure: D1QueryResult.Failure): SQLException {
         val message = describe(failure.errors)
 
-        // 認証エラーが SQL の話に化けないよう、errors[] のコードより HTTP ステータスを優先する。
+        // Prefer the HTTP status over the errors[] code, so auth errors are not reported as SQL problems.
         if (failure.statusCode == UNAUTHORIZED || failure.statusCode == FORBIDDEN) {
             return SQLInvalidAuthorizationSpecException(
-                "D1 への認証に失敗しました: " + message,
+                "D1 authentication failed: " + message,
                 STATE_AUTH,
                 vendorCodeOf(failure.errors),
             )
         }
         if (failure.errors.isEmpty()) {
             return SQLException(
-                "D1 API が理由の分からない失敗を返しました（HTTP " + failure.statusCode + "）",
+                "The D1 API failed without giving a reason (HTTP " + failure.statusCode + ")",
                 STATE_CONNECTION,
             )
         }
-        // 7500 番台は構文エラーもテーブル不在も含む。SQLState クラス 42 は
-        // 「syntax error or access rule violation」なので、まとめてここに割り当てる。
+        // The 7500 range covers both syntax errors and missing tables. SQLState class 42 is
+        // "syntax error or access rule violation", so map them all here.
         return SQLSyntaxErrorException(
-            "D1 がクエリを拒否しました: " + message,
+            "D1 rejected the query: " + message,
             STATE_SYNTAX,
             vendorCodeOf(failure.errors),
         )
     }
 
-    /** 内部例外を変換する。元の例外は必ず cause として残す。 */
+    /** Converts an internal exception, always keeping the original as the cause. */
     fun of(cause: D1ClientException): SQLException = when (cause) {
         is D1UrlException ->
             SQLNonTransientConnectionException(cause.message, STATE_URL, cause)
@@ -67,18 +66,17 @@ object D1Exceptions {
         else -> SQLException(cause.message, STATE_CONNECTION, cause)
     }
 
-    /** 未実装の JDBC メソッドが投げる例外。 */
     fun unsupported(interfaceName: String, methodName: String): SQLFeatureNotSupportedException =
         SQLFeatureNotSupportedException(
-            interfaceName + "." + methodName + " はこのドライバーでは未実装です",
+            interfaceName + "." + methodName + " is not implemented by this driver",
             STATE_UNSUPPORTED,
         )
 
-    /** 先頭のエラーコードをベンダーコードにする。SQLException は 1 つしか持てない。 */
+    /** Uses the first error code as the vendor code, since SQLException holds only one. */
     private fun vendorCodeOf(errors: List<D1ApiError>): Int =
         errors.firstOrNull { it.code != null }?.code ?: 0
 
-    /** すべてのエラーが利用者に届くよう連結する（先頭だけ拾って捨てない）。 */
+    /** Concatenates all errors so that every one reaches the user. */
     private fun describe(errors: List<D1ApiError>): String =
         errors.joinToString("; ") { error ->
             if (error.code == null) error.message else "[" + error.code + "] " + error.message

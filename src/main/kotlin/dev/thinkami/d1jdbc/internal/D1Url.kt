@@ -3,10 +3,10 @@ package dev.thinkami.d1jdbc.internal
 import java.util.Properties
 
 /**
- * 接続に必要な設定が確定した状態。
+ * Fully resolved connection settings.
  *
- * 生成できた時点で「形式としては正しい」ことが保証される。到達性とトークンの正当性は別問題で、
- * 実際にリクエストを送るまで分からない。
+ * Once constructed, they are guaranteed to be well formed. Reachability and token validity are
+ * separate matters, unknown until a request is actually sent.
  */
 data class D1ConnectionSettings(
     val accountId: String,
@@ -14,24 +14,22 @@ data class D1ConnectionSettings(
     val apiToken: String,
     val baseUrl: String,
 ) {
-    /** トークンを漏らさないよう、秘密でない項目だけを示す。 */
+    /** Shows only non-secret fields, to avoid leaking the token. */
     override fun toString(): String =
         "D1ConnectionSettings(accountId=" + accountId + ", databaseId=" + databaseId + ", baseUrl=" + baseUrl + ")"
 }
 
-/** JDBC URL または接続プロパティを受け入れられなかった。 */
 class D1UrlException(message: String) : D1ClientException(message)
 
 /**
- * JDBC URL と接続プロパティから [D1ConnectionSettings] を組み立てる。
+ * Builds [D1ConnectionSettings] from a JDBC URL and connection properties.
  *
- * `java.net.URI` に委ねないのは、`jdbc:` を剥がして再パースする二度手間になるうえ、
- * ホスト名として許す文字が実装依存で、利用者に伝わるエラーメッセージを作りにくいため。
- * ネットワークには一切触れない純粋な変換なので、テストで網羅できる。
+ * `java.net.URI` is not used: it would need re-parsing after stripping `jdbc:`, its allowed host
+ * characters are implementation dependent, and useful error messages are hard to produce.
+ * A pure conversion with no network access, so tests can cover it fully.
  */
 object D1Url {
 
-    /** 自ドライバー宛を示すサブプロトコル。 */
     const val PREFIX: String = "jdbc:cloudflare:d1:"
 
     private const val USER = "user"
@@ -40,24 +38,24 @@ object D1Url {
     private const val API_TOKEN = "apiToken"
     private const val BASE_URL = "baseUrl"
 
-    /** 認識する接続プロパティの全量。これ以外はタイポとみなして拒否する。 */
+    /** All recognized connection properties. Anything else is treated as a typo and rejected. */
     private val KNOWN_KEYS = linkedSetOf(USER, PASSWORD, ACCOUNT_ID, API_TOKEN, BASE_URL)
 
     /**
-     * `java.util.UUID.fromString` は桁数の緩い入力も受理してしまうため、8-4-4-4-12 を明示的に照合する。
+     * `java.util.UUID.fromString` also accepts inputs with loose digit counts, so match 8-4-4-4-12 explicitly.
      */
     private val UUID_FORMAT =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
     /**
-     * [url] が自ドライバー宛かどうかだけを判定する。形式の正しさは見ない
-     * （不正な自分宛 URL は「受理したうえで [parse] が理由を説明する」のが JDBC の契約）。
+     * Only decides whether [url] is meant for this driver, not whether it is well formed
+     * (JDBC contract: accept our own invalid URL and let [parse] explain why).
      */
     fun accepts(url: String?): Boolean = url != null && url.startsWith(PREFIX, ignoreCase = true)
 
-    /** 自分宛の [url] と [properties] から接続設定を組み立てる。不正なら [D1UrlException]。 */
+    /** Builds settings from our own [url] and [properties]. Throws [D1UrlException] if invalid. */
     fun parse(url: String, properties: Properties): D1ConnectionSettings {
-        if (!accepts(url)) fail("このドライバー宛の JDBC URL ではありません（" + PREFIX + " で始まる必要があります）")
+        if (!accepts(url)) fail("Not a JDBC URL for this driver (it must start with " + PREFIX + ")")
 
         val databaseId = readDatabaseId(url.substring(PREFIX.length))
         val values = readProperties(properties)
@@ -65,18 +63,18 @@ object D1Url {
         return D1ConnectionSettings(
             accountId = resolve(values, USER, ACCOUNT_ID, "account_id"),
             databaseId = databaseId,
-            apiToken = resolve(values, PASSWORD, API_TOKEN, "API トークン"),
+            apiToken = resolve(values, PASSWORD, API_TOKEN, "API token"),
             baseUrl = readBaseUrl(values),
         )
     }
 
     private fun readDatabaseId(rest: String): String {
         if (!rest.startsWith("//")) {
-            fail("JDBC URL は " + PREFIX + "//<database_id> の形式でなければなりません")
+            fail("The JDBC URL must have the form " + PREFIX + "//<database_id>")
         }
         var body = rest.substring(2)
 
-        if (body.contains('#')) fail("JDBC URL にフラグメント（#）は指定できません")
+        if (body.contains('#')) fail("The JDBC URL must not contain a fragment (#)")
 
         val question = body.indexOf('?')
         if (question >= 0) {
@@ -85,8 +83,8 @@ object D1Url {
 
         if (body.contains('@')) {
             fail(
-                "JDBC URL にユーザー情報部（user:password@）は指定できません。" +
-                    "account_id は " + USER + "、API トークンは " + PASSWORD + " プロパティで渡してください",
+                "The JDBC URL must not contain user info (user:password@). " +
+                    "Pass account_id in the " + USER + " property and the API token in the " + PASSWORD + " property",
             )
         }
 
@@ -94,26 +92,26 @@ object D1Url {
         val path = if (slash >= 0) body.substring(slash + 1) else ""
         if (slash >= 0) body = body.substring(0, slash)
 
-        if (path.isNotEmpty()) fail("JDBC URL に想定外のパス要素があります: " + path)
-        if (body.isEmpty()) fail("JDBC URL に database_id が指定されていません")
-        if (!UUID_FORMAT.matches(body)) fail("database_id が UUID 形式ではありません: " + body)
+        if (path.isNotEmpty()) fail("The JDBC URL has an unexpected path element: " + path)
+        if (body.isEmpty()) fail("The JDBC URL has no database_id")
+        if (!UUID_FORMAT.matches(body)) fail("database_id is not a UUID: " + body)
 
         return body
     }
 
-    /** クエリパラメータは 1 つも定義していないため、常に失敗する。 */
+    /** No query parameter is defined, so this always fails. */
     private fun failQuery(query: String): Nothing {
         val names = query.split('&').map { it.substringBefore('=') }.filter { it.isNotEmpty() }
-        if (names.isEmpty()) fail("JDBC URL にクエリ文字列は指定できません")
+        if (names.isEmpty()) fail("The JDBC URL must not contain a query string")
 
-        // 送信先や認証に影響する設定を細工 URL から注入されないよう、接続プロパティ限定にしている。
+        // Settings that affect the destination or authentication are property-only, so a crafted URL cannot inject them.
         val propertyOnly = names.filter { it in KNOWN_KEYS }
         val hint = if (propertyOnly.isEmpty()) {
             ""
         } else {
-            "（" + propertyOnly.joinToString(", ") + " は接続プロパティでのみ指定できます）"
+            " (" + propertyOnly.joinToString(", ") + " can only be set as connection properties)"
         }
-        fail("JDBC URL のクエリパラメータは受け付けません: " + names.joinToString(", ") + hint)
+        fail("JDBC URL query parameters are not accepted: " + names.joinToString(", ") + hint)
     }
 
     private fun readProperties(properties: Properties): Map<String, String> {
@@ -127,25 +125,25 @@ object D1Url {
                 continue
             }
             val value = properties.getProperty(key)
-            // getProperty は値が文字列でなければ null を返す。黙って既定値に落とさない。
+            // getProperty returns null for non-string values. Do not silently fall back to the default.
             if (value == null) notString.add(key) else values[key] = value
         }
 
         if (unknown.isNotEmpty()) {
             fail(
-                "認識できない接続プロパティです: " + unknown.joinToString(", ") +
-                    "（指定できるのは " + KNOWN_KEYS.joinToString(", ") + "）",
+                "Unrecognized connection properties: " + unknown.joinToString(", ") +
+                    " (allowed: " + KNOWN_KEYS.joinToString(", ") + ")",
             )
         }
         if (notString.isNotEmpty()) {
-            fail("接続プロパティの値が文字列ではありません: " + notString.joinToString(", "))
+            fail("Connection property values are not strings: " + notString.joinToString(", "))
         }
         return values
     }
 
     /**
-     * [Properties] は defaults 経由のキーと文字列でない値の両方を取りうるため、
-     * 2 系統から集めて取りこぼしを防ぐ。
+     * [Properties] can hold both keys from defaults and non-string values,
+     * so collect from both sources to miss nothing.
      */
     private fun keysOf(properties: Properties): Set<String> {
         val keys = LinkedHashSet<String>()
@@ -155,8 +153,8 @@ object D1Url {
     }
 
     /**
-     * 標準キー（[standardKey]）と別名キー（[aliasKey]）の値を突き合わせる。
-     * 食い違いは優先順位で黙って解決せず拒否する（古いトークンが黙って使われる事故を防ぐ）。
+     * Reconciles the values of the standard key ([standardKey]) and the alias key ([aliasKey]).
+     * A mismatch is rejected rather than resolved by precedence (so a stale token is never used silently).
      */
     private fun resolve(
         values: Map<String, String>,
@@ -169,18 +167,18 @@ object D1Url {
 
         if (standard != null && alias != null && standard != alias) {
             fail(
-                label + " が " + standardKey + " と " + aliasKey + " で食い違っています。" +
-                    "どちらか一方だけを指定するか、同じ値にしてください",
+                label + " differs between " + standardKey + " and " + aliasKey + ". " +
+                    "Specify only one of them, or give both the same value",
             )
         }
         return standard
             ?: alias
-            ?: fail(label + " が指定されていません（" + standardKey + " または " + aliasKey + " プロパティで指定してください）")
+            ?: fail(label + " is not specified (set the " + standardKey + " or " + aliasKey + " property)")
     }
 
     private fun readBaseUrl(values: Map<String, String>): String {
         val baseUrl = values[BASE_URL]?.trim() ?: return D1HttpClient.DEFAULT_BASE_URL
-        if (baseUrl.isEmpty()) fail(BASE_URL + " が空です")
+        if (baseUrl.isEmpty()) fail(BASE_URL + " is empty")
         return baseUrl
     }
 

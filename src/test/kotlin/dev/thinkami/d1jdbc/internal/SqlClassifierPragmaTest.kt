@@ -3,57 +3,57 @@ package dev.thinkami.d1jdbc.internal
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
-/** PRAGMA 横取り（change C design.md D3）とメタデータキャッシュ破棄（D7）の判定材料。 */
+/** Inputs for PRAGMA interception (change C design.md D3) and metadata cache invalidation (D7). */
 class SqlClassifierPragmaTest : FunSpec({
 
-    context("PRAGMA の識別") {
-        test("PRAGMA 名を小文字で取り出す") {
+    context("identifying PRAGMA") {
+        test("extracts the PRAGMA name in lowercase") {
             SqlClassifier.pragmaName("PRAGMA journal_mode") shouldBe "journal_mode"
             SqlClassifier.pragmaName("pragma Journal_Mode") shouldBe "journal_mode"
         }
 
-        test("値の設定・引数付きでも PRAGMA 名は取り出せる") {
+        test("the PRAGMA name is extracted even with a value or argument") {
             SqlClassifier.pragmaName("PRAGMA foreign_keys = ON") shouldBe "foreign_keys"
             SqlClassifier.pragmaName("PRAGMA table_info('users')") shouldBe "table_info"
             SqlClassifier.pragmaName("PRAGMA table_info(\"weird name\")") shouldBe "table_info"
         }
 
-        test("スキーマ修飾はスキーマ名を捨てて PRAGMA 名を返す") {
+        test("a schema qualifier is dropped and the PRAGMA name returned") {
             SqlClassifier.pragmaName("PRAGMA main.journal_mode") shouldBe "journal_mode"
             SqlClassifier.pragmaName("PRAGMA main . table_info('t')") shouldBe "table_info"
         }
 
-        test("先頭の空白とコメントは判定を変えない") {
+        test("leading whitespace and comments do not change the result") {
             SqlClassifier.pragmaName("  -- note\n /* c */ PRAGMA journal_mode") shouldBe "journal_mode"
         }
 
-        test("PRAGMA でない文と名前の無い PRAGMA は null") {
+        test("non-PRAGMA statements and a PRAGMA without a name give null") {
             SqlClassifier.pragmaName("SELECT 1") shouldBe null
             SqlClassifier.pragmaName("PRAGMA") shouldBe null
             SqlClassifier.pragmaName("PRAGMA ") shouldBe null
             SqlClassifier.pragmaName("PRAGMA main.") shouldBe null
             SqlClassifier.pragmaName("") shouldBe null
-            // 語の一部として PRAGMA が現れるだけの文は PRAGMA 文ではない。
+            // A statement where PRAGMA only appears as part of a word is not a PRAGMA statement.
             SqlClassifier.pragmaName("SELECT * FROM pragma_table_info('t')") shouldBe null
         }
     }
 
-    context("DDL の識別") {
-        test("CREATE / ALTER / DROP は DDL") {
+    context("identifying DDL") {
+        test("CREATE / ALTER / DROP are DDL") {
             SqlClassifier.isDdl("CREATE TABLE t (a INTEGER)") shouldBe true
             SqlClassifier.isDdl("alter table t add column b TEXT") shouldBe true
             SqlClassifier.isDdl("  /* c */ DROP TABLE t") shouldBe true
             SqlClassifier.isDdl("CREATE INDEX i ON t (a)") shouldBe true
         }
 
-        test("問い合わせと DML は DDL でない") {
+        test("queries and DML are not DDL") {
             SqlClassifier.isDdl("SELECT 1") shouldBe false
             SqlClassifier.isDdl("INSERT INTO t VALUES (1)") shouldBe false
             SqlClassifier.isDdl("PRAGMA table_info('t')") shouldBe false
             SqlClassifier.isDdl("") shouldBe false
         }
 
-        test("文字列リテラル中の DDL キーワードは判定を変えない") {
+        test("DDL keywords in string literals do not change the result") {
             SqlClassifier.isDdl("INSERT INTO t VALUES ('DROP TABLE x')") shouldBe false
         }
     }

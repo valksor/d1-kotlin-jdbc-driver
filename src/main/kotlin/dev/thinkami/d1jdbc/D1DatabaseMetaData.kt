@@ -15,13 +15,13 @@ import java.sql.DatabaseMetaData
 import java.sql.ResultSet
 
 /**
- * D1 のスキーマを JDBC のメタデータとして見せる。
+ * Exposes the D1 schema as JDBC metadata.
  *
- * 取得経路は `sqlite_master` への SELECT と `PRAGMA table_info` / `PRAGMA foreign_key_list` の
- * 2 本立て（change C design.md D1）。内部テーブルの除外と検索パターンの解釈は
- * D1 へ送る SQL ではなくクライアント側で行い、規則を 1 か所に閉じ込める。
+ * There are two sources: SELECT on `sqlite_master`, and `PRAGMA table_info` /
+ * `PRAGMA foreign_key_list` (change C design.md D1). Excluding internal tables and interpreting
+ * search patterns happen on the client, not in the SQL sent to D1, to keep the rules in one place.
  *
- * 能力の申告（方言・上限値など）は [SqliteMetaDataDefaults] が受け持つ。
+ * Capability reporting (dialect, limits, and so on) belongs to [SqliteMetaDataDefaults].
  */
 class D1DatabaseMetaData internal constructor(
     private val connection: D1Connection,
@@ -38,24 +38,24 @@ class D1DatabaseMetaData internal constructor(
     override fun getDriverMinorVersion(): Int = D1Driver.MINOR_VERSION
 
     /**
-     * DBMS 名は実体である `SQLite` を名乗る。
+     * Reports the DBMS name as `SQLite`, which is what it actually is.
      *
-     * JetBrains IDE はドライバー設定の Dialect ではなく、実行時に申告されるこの名前で
-     * データエディタの DML 生成方言を決める（実機で確認・2026-08-12）。ここを SQLite
-     * 以外にすると汎用方言の `AS` 無しテーブル別名付き UPDATE が生成され、D1 が構文
-     * エラーで拒否してグリッド編集が成立しない。「Cloudflare D1 である」ことの自己申告は
-     * [getDriverName] が担う。
+     * JetBrains IDEs choose the DML dialect of the data editor from this runtime name, not from the
+     * Dialect in the driver settings (observed on 2026-08-12). Any other value than SQLite makes the
+     * generic dialect generate UPDATE with a table alias without `AS`, which D1 rejects as a syntax
+     * error, so grid editing fails. [getDriverName] is what identifies
+     * this as Cloudflare D1.
      */
     override fun getDatabaseProductName(): String = DATABASE_PRODUCT_NAME
 
     /**
-     * バージョンは実測に基づく固定値。
+     * The version is a fixed value based on measurement.
      *
-     * D1 は `sqlite_version()` / `sqlite_source_id()` / `PRAGMA compile_options` をすべて
-     * `SQLITE_AUTH` で拒否するため、実行時には取得できない。代わりに SQLite 機能の有無を
-     * 実 D1 で実測し（2026-08-12: 3.45 の `jsonb` までが利用可能、3.48 の `if()` は不可）、
-     * 実態と矛盾しない値を申告する。IDE はこの値でバージョン依存機能の使用可否を
-     * 判断するため、過大申告しない。
+     * D1 rejects `sqlite_version()`, `sqlite_source_id()`, and `PRAGMA compile_options` with
+     * `SQLITE_AUTH`, so it cannot be read at run time. Instead, SQLite feature availability was
+     * measured on a real D1 (2026-08-12: everything up to `jsonb` from 3.45 works, `if()` from 3.48
+     * does not), and a value consistent with that is reported. IDEs use it to decide which
+     * version-dependent features to use, so it must not overstate.
      */
     override fun getDatabaseProductVersion(): String = DATABASE_PRODUCT_VERSION
 
@@ -69,13 +69,13 @@ class D1DatabaseMetaData internal constructor(
 
     override fun isReadOnly(): Boolean = false
 
-    // --- カタログ・スキーマ ---
+    // --- Catalogs and schemas ---
     //
-    // D1 はカタログを持たないが、スキーマは SQLite の慣行どおり単一の `main` を申告する
-    // （D1 自身も `PRAGMA table_list` で schema=main と答える）。JetBrains IDE の
-    // イントロスペクションはカタログ・スキーマのノードを作ってからテーブルをぶら下げるため、
-    // 名前空間を 1 つも申告しないとテーブルの置き場が作られず、ツリーが空になる
-    // （DataGrip 実機で確認・2026-08-12）。
+    // D1 has no catalogs, but reports the single schema `main`, following SQLite convention
+    // (D1 itself answers schema=main in `PRAGMA table_list`). JetBrains IDE introspection creates
+    // catalog and schema nodes first and hangs tables under them, so with no namespace at all
+    // there is nowhere to put tables and the tree stays empty
+    // (observed in DataGrip on 2026-08-12).
 
     override fun getCatalogs(): ResultSet = D1ResultSet.local(MetaDataColumns.CATALOGS)
 
@@ -95,7 +95,7 @@ class D1DatabaseMetaData internal constructor(
         TABLE_TYPES.map { listOf(JsonString(it)) },
     )
 
-    // --- テーブル・列・キーの列挙 ---
+    // --- Listing tables, columns, and keys ---
 
     override fun getTables(
         catalog: String?,
@@ -172,7 +172,7 @@ class D1DatabaseMetaData internal constructor(
         return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE, importedKeyRows(name))
     }
 
-    /** 引数のテーブルを親として参照している外部キーを、子テーブル側から探して集める。 */
+    /** Collects foreign keys that reference the given table as parent, by searching the child tables. */
     override fun getExportedKeys(catalog: String?, schema: String?, table: String?): ResultSet {
         val parent = table?.takeIf { schemaAccepts(schema) }
             ?: return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE)
@@ -200,7 +200,7 @@ class D1DatabaseMetaData internal constructor(
         return D1ResultSet.local(MetaDataColumns.CROSS_REFERENCE, rows)
     }
 
-    // --- D1 に概念が無い列挙。IDE の問い合わせを止めないよう、空の結果集合で応じる ---
+    // --- Listings for concepts D1 lacks. Answer with empty result sets so IDE queries keep going ---
 
     override fun getProcedures(catalog: String?, schemaPattern: String?, procedureNamePattern: String?): ResultSet =
         D1ResultSet.local(MetaDataColumns.PROCEDURES)
@@ -272,7 +272,7 @@ class D1DatabaseMetaData internal constructor(
 
     override fun getClientInfoProperties(): ResultSet = D1ResultSet.local(MetaDataColumns.CLIENT_INFO_PROPERTIES)
 
-    /** 索引の申告は本 change の対象外。空で応じ、IDE には「索引なし」と見せる。 */
+    /** Index reporting is out of scope for this change. Answers empty, so the IDE shows no indexes. */
     override fun getIndexInfo(
         catalog: String?,
         schema: String?,
@@ -285,7 +285,7 @@ class D1DatabaseMetaData internal constructor(
 
     override fun toString(): String = "D1DatabaseMetaData(" + DATABASE_PRODUCT_NAME + ")"
 
-    /** `sqlite_master` から利用者に見せるテーブルとビューを名前順で取り出す。 */
+    /** Reads the user-visible tables and views from `sqlite_master`, ordered by name. */
     private fun listTables(): List<TableEntry> =
         connection.schemaCache.tables {
             connection.execute(
@@ -332,7 +332,7 @@ class D1DatabaseMetaData internal constructor(
                 }
         }
 
-    /** [table] が持つ外部キーを JDBC の 14 列へ写す。並びは親テーブル名・キー内順序。 */
+    /** Maps the foreign keys of [table] to the 14 JDBC columns, ordered by parent table and key position. */
     private fun importedKeyRows(table: String): List<List<JsonValue>> =
         foreignKeys(table)
             .sortedWith(compareBy({ it.parentTable }, { it.id }, { it.seq }))
@@ -341,7 +341,7 @@ class D1DatabaseMetaData internal constructor(
                     JsonNull,
                     JsonString(SCHEMA_NAME),
                     JsonString(key.parentTable),
-                    // 参照先の列を省いた外部キーは、親テーブルの主キーを指す。
+                    // A foreign key that omits the referenced column points to the parent's primary key.
                     JsonString(key.toColumn ?: parentKeyColumn(key.parentTable, key.seq)),
                     JsonNull,
                     JsonString(SCHEMA_NAME),
@@ -393,13 +393,13 @@ class D1DatabaseMetaData internal constructor(
             JsonNull,
             JsonNull,
             JsonNull,
-            // 自動採番かどうかは table_info からは判別できないため、JDBC の「不明」を返す。
+            // table_info cannot tell whether a column is auto-incremented, so return JDBC "unknown".
             JsonString(""),
             JsonString("NO"),
         )
     }
 
-    /** `PRAGMA foreign_key_list` の参照動作を JDBC の定数へ写す。 */
+    /** Maps the referential action of `PRAGMA foreign_key_list` to JDBC constants. */
     private fun ruleOf(action: String): Int = when (action.uppercase()) {
         "CASCADE" -> DatabaseMetaData.importedKeyCascade
         "SET NULL" -> DatabaseMetaData.importedKeySetNull
@@ -409,16 +409,16 @@ class D1DatabaseMetaData internal constructor(
     }
 
     /**
-     * スキーマの検索パターンが唯一のスキーマ `main` に一致するか。
+     * Whether the schema search pattern matches the only schema, `main`.
      *
-     * JDBC の厳密な解釈では空文字は「スキーマを持たない」の意味だが、名前空間の扱いが
-     * 素朴なホストが空文字を渡してくる可能性に備え、null・空文字は一致とみなす
-     * （厳しすぎる解釈はツリーが空になる事故に直結し、緩すぎる解釈の実害は無いため）。
+     * Strictly, an empty string means "without a schema" in JDBC, but hosts that handle namespaces
+     * naively may pass an empty string, so null and empty both match
+     * (too strict leads directly to an empty tree, while too lenient does no harm).
      */
     private fun schemaMatches(schemaPattern: String?): Boolean =
         schemaPattern.isNullOrEmpty() || SqliteSchema.patternMatcher(schemaPattern)(SCHEMA_NAME)
 
-    /** パターンではなくスキーマ名そのものを取る引数（getPrimaryKeys 等）用。同じ理由で寛容にする。 */
+    /** For arguments that take a schema name rather than a pattern (getPrimaryKeys etc.). Lenient for the same reason. */
     private fun schemaAccepts(schema: String?): Boolean =
         schema.isNullOrEmpty() || schema.equals(SCHEMA_NAME, ignoreCase = true)
 
@@ -437,13 +437,13 @@ class D1DatabaseMetaData internal constructor(
 
     internal companion object {
 
-        /** 「実体は D1」の自己申告とサポート範囲の明示はドライバー名が担う（PLAN.md §1・§5）。 */
+        /** The driver name states that the backend is D1 and spells out the support scope (PLAN.md §1, §5). */
         const val DRIVER_NAME = "Cloudflare D1 JDBC Driver for JetBrains IDEs"
 
-        /** IDE の DML 方言判定のため SQLite を名乗る（[getDatabaseProductName] の注釈参照）。 */
+        /** Reports SQLite for the IDE's DML dialect detection (see [getDatabaseProductName]). */
         const val DATABASE_PRODUCT_NAME = "SQLite"
 
-        /** 実測した機能の有無と矛盾しない固定値（[getDatabaseProductVersion] の注釈参照）。 */
+        /** Fixed value consistent with the measured features (see [getDatabaseProductVersion]). */
         const val DATABASE_PRODUCT_VERSION = "3.45.1"
         const val DATABASE_MAJOR_VERSION = 3
         const val DATABASE_MINOR_VERSION = 45
@@ -453,15 +453,15 @@ class D1DatabaseMetaData internal constructor(
         val TABLE_TYPES = listOf(TABLE_TYPE, VIEW_TYPE)
 
         /**
-         * 唯一のスキーマ名。SQLite の主データベース名 `main` に合わせる
-         * （D1 も `PRAGMA table_list` で schema=main と申告する）。
+         * The only schema name, matching SQLite's main database name `main`
+         * (D1 also reports schema=main in `PRAGMA table_list`).
          */
         const val SCHEMA_NAME = "main"
 
-        /** SQLite の暗黙の主キー。参照先の列が省かれ、明示的な主キーも無いときに使う。 */
+        /** SQLite's implicit primary key. Used when the referenced column is omitted and there is no explicit primary key. */
         const val ROWID_COLUMN = "rowid"
 
-        /** 外部キー行のうち親テーブル名が入る位置（0 始まり）。 */
+        /** Position of the parent table name in a foreign key row (0-based). */
         const val PK_TABLE_NAME_INDEX = 2
 
         const val RADIX_DECIMAL = 10

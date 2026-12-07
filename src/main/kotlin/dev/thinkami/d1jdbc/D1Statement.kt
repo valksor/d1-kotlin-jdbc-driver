@@ -12,13 +12,13 @@ import java.sql.SQLException
 import java.sql.Statement
 
 /**
- * D1 に対して 1 文ずつ SQL を実行する文。
+ * A statement that runs SQL against D1 one statement at a time.
  *
- * D1 は 1 リクエストにつき 1 つの結果しか返さないため、複数結果の繰り越しは持たない。
- * 未実装のメソッドは [UnsupportedStatement] へ委ね、サポートするものだけを override する。
+ * D1 returns only one result per request, so there is no carrying over of multiple results.
+ * Unimplemented methods are delegated to [UnsupportedStatement]; only supported ones are overridden.
  *
- * 準備済み文（[D1PreparedStatement]）は JDBC の型階層どおりこのクラスを継承し、
- * 実行と後始末の流れを共有してパラメータの扱いだけを足す。
+ * The prepared statement ([D1PreparedStatement]) extends this class, following the JDBC type
+ * hierarchy, to share execution and cleanup and add only parameter handling.
  */
 open class D1Statement internal constructor(
     protected val connection: D1Connection,
@@ -28,26 +28,26 @@ open class D1Statement internal constructor(
     private var currentResultSet: D1ResultSet? = null
     private var currentUpdateCount = -1
 
-    /** 直近の実行が生成キーを要求されたときだけ記録する rowid。 */
+    /** rowid, recorded only when the latest execution requested generated keys. */
     private var generatedKey: Long? = null
 
-    /** バッチに積んだ SQL。積んだ順に 1 リクエストへまとめる。 */
+    /** SQL added to the batch, combined into one request in order. */
     private val batch = mutableListOf<String>()
 
-    /** 0 なら制限なし。D1 は常に全行返すため、超過分はこちらで切り落とす。 */
+    /** 0 means no limit. D1 always returns all rows, so the excess is cut off here. */
     private var maxRows = 0
 
-    /** 0 なら既定のリクエスト制限時間。秒単位（JDBC の契約）。 */
+    /** 0 means the default request timeout. In seconds (JDBC contract). */
     private var queryTimeoutSeconds = 0
 
-    /** D1 は 1 リクエストで全行返すため取得件数のヒントは効かないが、覚えて申告はする。 */
+    /** D1 returns all rows in one request, so the fetch size hint has no effect, but it is stored and reported. */
     private var fetchSize = 0
 
     private var closeOnCompletion = false
 
     override fun executeQuery(sql: String?): ResultSet {
-        // D1 には「結果集合を返さない文」を確実に見分ける材料が無いため、
-        // 更新文でも空の結果集合を返す（change B design.md D10）。
+        // D1 gives no reliable way to identify statements that return no result set,
+        // so even updates return an empty result set (change B design.md D10).
         perform(requireSql(sql), emptyList(), resultSetExpected = true, generatedKeysRequested = false)
         return currentResultSet!!
     }
@@ -77,8 +77,8 @@ open class D1Statement internal constructor(
     }
 
     /**
-     * 生成キーは直近の実行が要求した場合にだけ記録される。
-     * 要求していない実行や rowid が返らなかった実行では空の結果集合を返し、null は返さない。
+     * Generated keys are recorded only when the latest execution requested them.
+     * Otherwise, or if no rowid came back, an empty result set is returned, never null.
      */
     override fun getGeneratedKeys(): ResultSet {
         requireOpen()
@@ -98,12 +98,12 @@ open class D1Statement internal constructor(
     }
 
     /**
-     * 積んだ SQL を `;` で連ねて 1 リクエストで送る。
+     * Joins the added SQL with `;` and sends it in one request.
      *
-     * D1 の複数文リクエストは暗黙のトランザクションで、途中の文が失敗すると先行文も
-     * ロールバックされる（PLAN.md §7 実測）。したがって失敗時に「ここまでは通った」件数は
-     * 存在せず、`BatchUpdateException` の更新件数は空にする。D1 は失敗した文の位置も
-     * 返さないため、位置を推測して埋めることもしない（change C design.md D4）。
+     * A D1 multi-statement request is an implicit transaction: if a statement fails, earlier ones
+     * are rolled back too (measured, PLAN.md §7). So on failure there is no "succeeded so far" count,
+     * and the update counts of `BatchUpdateException` are empty. D1 does not return the position of the
+     * failed statement either, so no position is guessed (change C design.md D4).
      */
     override fun executeBatch(): IntArray {
         requireOpen()
@@ -119,8 +119,8 @@ open class D1Statement internal constructor(
             connection.execute(statements.joinToString(";\n") { it.trim().trimEnd(';') })
         } catch (e: SQLException) {
             throw BatchUpdateException(
-                "バッチの実行に失敗しました。D1 は複数文を 1 つのトランザクションとして扱うため、" +
-                    "バッチ内のどの文の効果も残っていません: " + e.message,
+                "Batch execution failed. D1 treats multiple statements as one transaction, " +
+                    "so no effect of any statement in the batch remains: " + e.message,
                 e.sqlState,
                 e.errorCode,
                 IntArray(0),
@@ -128,14 +128,14 @@ open class D1Statement internal constructor(
             )
         }
 
-        // 成功時は文ごとに 1 要素返る。欠けている場合に例外にすると、
-        // 実際には成功しているバッチを失敗として伝えてしまうため 0 件として扱う。
+        // On success there is one element per statement. Throwing for a missing one would report
+        // a batch that actually succeeded as failed, so treat it as 0.
         return IntArray(statements.size) { index ->
             (success.statements.getOrNull(index)?.meta?.changes ?: 0L).toInt()
         }
     }
 
-    /** D1 は 1 リクエスト 1 結果なので、次の結果は常に無い。 */
+    /** D1 gives one result per request, so there is never a next result. */
     override fun getMoreResults(): Boolean {
         requireOpen()
         closeCurrentResultSet()
@@ -146,7 +146,7 @@ open class D1Statement internal constructor(
     override fun getConnection(): Connection = connection
 
     /**
-     * 返す行数の上限。D1 は常に全行を返すので、超過分はこの層で切り落として契約を満たす。
+     * Upper limit on returned rows. D1 always returns all rows, so this layer cuts off the excess.
      */
     override fun getMaxRows(): Int {
         requireOpen()
@@ -155,11 +155,11 @@ open class D1Statement internal constructor(
 
     override fun setMaxRows(max: Int) {
         requireOpen()
-        if (max < 0) throw SQLException("最大行数に負の値は指定できません: " + max, "22023")
+        if (max < 0) throw SQLException("Max rows must not be negative: " + max, "22023")
         maxRows = max
     }
 
-    /** 1 リクエストの制限時間。D1 への HTTP リクエストのタイムアウトとして実際に効かせる。 */
+    /** Time limit per request, actually enforced as the timeout of the HTTP request to D1. */
     override fun getQueryTimeout(): Int {
         requireOpen()
         return queryTimeoutSeconds
@@ -167,13 +167,13 @@ open class D1Statement internal constructor(
 
     override fun setQueryTimeout(seconds: Int) {
         requireOpen()
-        if (seconds < 0) throw SQLException("クエリタイムアウトに負の値は指定できません: " + seconds, "22023")
+        if (seconds < 0) throw SQLException("Query timeout must not be negative: " + seconds, "22023")
         queryTimeoutSeconds = seconds
     }
 
     /**
-     * 取得件数のヒント。D1 は 1 リクエストで全行を返すため実際の通信は変わらないが、
-     * JDBC がヒントと定めているので受け取って申告だけ返す。
+     * Fetch size hint. D1 returns all rows in one request, so communication does not change,
+     * but JDBC defines it as a hint, so it is accepted and reported back.
      */
     override fun getFetchSize(): Int {
         requireOpen()
@@ -182,7 +182,7 @@ open class D1Statement internal constructor(
 
     override fun setFetchSize(rows: Int) {
         requireOpen()
-        if (rows < 0) throw SQLException("取得件数に負の値は指定できません: " + rows, "22023")
+        if (rows < 0) throw SQLException("Fetch size must not be negative: " + rows, "22023")
         fetchSize = rows
     }
 
@@ -194,7 +194,7 @@ open class D1Statement internal constructor(
     override fun setFetchDirection(direction: Int) {
         requireOpen()
         if (direction != ResultSet.FETCH_FORWARD) {
-            throw SQLException("結果集合は前方向にしか進めません（FETCH_FORWARD のみ）", "0A000")
+            throw SQLException("Result sets can only move forward (FETCH_FORWARD only)", "0A000")
         }
     }
 
@@ -213,7 +213,7 @@ open class D1Statement internal constructor(
         return ResultSet.CLOSE_CURSORS_AT_COMMIT
     }
 
-    /** 値の切り詰めは行わないため、上限なし（0）を返す。 */
+    /** Values are never truncated, so return no limit (0). */
     override fun getMaxFieldSize(): Int {
         requireOpen()
         return 0
@@ -221,10 +221,10 @@ open class D1Statement internal constructor(
 
     override fun setMaxFieldSize(max: Int) {
         requireOpen()
-        if (max != 0) throw SQLException("値の切り詰めには対応していません（0 のみ指定できます）", "0A000")
+        if (max != 0) throw SQLException("Value truncation is not supported (only 0 is accepted)", "0A000")
     }
 
-    /** 文を使い回す仕組みは持たない。ヒントなので受け取って false を返し続ける。 */
+    /** There is no statement pooling. It is a hint, so accept it and keep returning false. */
     override fun isPoolable(): Boolean {
         requireOpen()
         return false
@@ -232,7 +232,7 @@ open class D1Statement internal constructor(
 
     override fun setPoolable(poolable: Boolean) = requireOpen()
 
-    /** JDBC のエスケープ構文は解釈しないため、有効・無効のどちらでも挙動は変わらない。 */
+    /** JDBC escape syntax is not interpreted, so enabling or disabling it changes nothing. */
     override fun setEscapeProcessing(enable: Boolean) = requireOpen()
 
     override fun isCloseOnCompletion(): Boolean {
@@ -247,7 +247,7 @@ open class D1Statement internal constructor(
 
     override fun getMoreResults(current: Int): Boolean {
         requireOpen()
-        // D1 は 1 リクエスト 1 結果なので、現在の結果の扱いに関わらず次の結果は無い。
+        // D1 gives one result per request, so there is no next result however the current one is handled.
         if (current != Statement.KEEP_CURRENT_RESULT) closeCurrentResultSet()
         currentUpdateCount = -1
         return false
@@ -257,12 +257,12 @@ open class D1Statement internal constructor(
 
     override fun <T : Any?> unwrap(iface: Class<T>?): T {
         if (iface == null || !iface.isInstance(this)) {
-            throw SQLException("この文は " + iface?.name + " として扱えません", "0A000")
+            throw SQLException("This statement cannot be used as " + iface?.name, "0A000")
         }
         return iface.cast(this)
     }
 
-    /** D1 クライアント層は警告を生成しないため、警告チェーンは常に空。 */
+    /** The D1 client layer produces no warnings, so the warning chain is always empty. */
     override fun getWarnings(): java.sql.SQLWarning? {
         requireOpen()
         return null
@@ -284,10 +284,10 @@ open class D1Statement internal constructor(
     override fun toString(): String = "D1Statement(closed=" + closed + ")"
 
     /**
-     * 文を実行し、結果集合の有無を決める。
+     * Executes the statement and decides whether there is a result set.
      *
-     * [resultSetExpected] が null のとき（`execute`）は「行がある、または読み取り専用文」を
-     * 結果集合ありとする（change B design.md D9）。
+     * When [resultSetExpected] is null (`execute`), there is a result set if there are rows or the
+     * statement is read-only (change B design.md D9).
      */
     protected fun perform(
         sql: String,
@@ -322,9 +322,9 @@ open class D1Statement internal constructor(
     }
 
     /**
-     * D1 が受け付けない PRAGMA を横取りして静的応答を返す。横取りしない文では null。
+     * Intercepts PRAGMAs that D1 rejects and returns a static response. null for other statements.
      *
-     * パラメータ付きの呼び出しは PRAGMA ではありえないので横取りしない。
+     * A call with parameters cannot be a PRAGMA, so it is not intercepted.
      */
     private fun interceptPragma(sql: String, params: List<JsonValue>): D1ResultSet? {
         if (params.isNotEmpty()) return null
@@ -334,7 +334,7 @@ open class D1Statement internal constructor(
     }
 
     protected fun requireSql(sql: String?): String =
-        sql ?: throw SQLException("SQL が指定されていません", "22004")
+        sql ?: throw SQLException("No SQL was specified", "22004")
 
     private fun limitRows(rows: List<Map<String, JsonValue>>): List<Map<String, JsonValue>> =
         if (maxRows > 0 && rows.size > maxRows) rows.take(maxRows) else rows
@@ -343,7 +343,7 @@ open class D1Statement internal constructor(
         if (queryTimeoutSeconds > 0) java.time.Duration.ofSeconds(queryTimeoutSeconds.toLong()) else null
 
     protected fun requireOpen() {
-        if (closed) throw SQLException("文は既に閉じられています", "24000")
+        if (closed) throw SQLException("The statement is already closed", "24000")
     }
 
     private fun wantsKeys(autoGeneratedKeys: Int): Boolean =
@@ -356,7 +356,7 @@ open class D1Statement internal constructor(
 
     protected companion object {
 
-        /** 生成キーの結果集合の列名。SQLite の rowid をこの 1 列で返す。 */
+        /** Column name of the generated keys result set. SQLite's rowid is returned in this single column. */
         const val GENERATED_KEY_COLUMN: String = "GENERATED_KEY"
     }
 }

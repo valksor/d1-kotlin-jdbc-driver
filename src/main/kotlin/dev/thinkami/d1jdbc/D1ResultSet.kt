@@ -16,11 +16,11 @@ import java.sql.SQLException
 import java.sql.Statement
 
 /**
- * D1 が 1 リクエストで返した行を順に読み出す結果集合。
+ * A result set that reads the rows D1 returned in one request.
  *
- * D1 の API は全行をまとめて返すためストリーミングの余地がなく、行はすべてメモリ上にある。
- * 値は JSON の型（整数・実数・文字列・真偽値・NULL）を保ったまま持ち、取得時に
- * 要求された JDBC の型へ寄せる（change B design.md D8）。
+ * The D1 API returns all rows at once, so there is no streaming; all rows are in memory.
+ * Values keep their JSON types (integer, real, string, boolean, NULL) and are converted to the
+ * requested JDBC type on access (change B design.md D8).
  */
 class D1ResultSet internal constructor(
     private val statement: D1Statement?,
@@ -29,12 +29,12 @@ class D1ResultSet internal constructor(
 ) : ResultSet by UnsupportedResultSet {
 
     /**
-     * 列の並び。D1 由来の結果では最初の行のキー順を正とし、ローカル構築の結果では
-     * [declaredColumns] を正とする（行が 0 件でも列構成を申告できるようにするため）。
+     * Column order. For D1 results the key order of the first row is authoritative; for locally built
+     * results [declaredColumns] is, so that columns can be reported even with zero rows.
      */
     private val columnNames: List<String> = declaredColumns ?: rows.firstOrNull()?.keys?.toList() ?: emptyList()
 
-    /** 列名から列番号（1 始まり）への索引。大文字小文字を区別せず、同名は最小の番号を採る。 */
+    /** Index from column name to 1-based column number. Case-insensitive; the lowest number wins for duplicates. */
     private val columnIndexes: Map<String, Int> = buildMap {
         columnNames.forEachIndexed { index, name -> putIfAbsent(name.lowercase(), index + 1) }
     }
@@ -45,7 +45,7 @@ class D1ResultSet internal constructor(
     private var closed = false
     private var lastWasNull = false
 
-    /** 取得件数のヒント。D1 は常に全行を返すため通信には影響しない。 */
+    /** Fetch size hint. D1 always returns all rows, so it does not affect communication. */
     private var fetchSize = 0
 
     override fun next(): Boolean {
@@ -82,7 +82,7 @@ class D1ResultSet internal constructor(
         return ResultSet.CLOSE_CURSORS_AT_COMMIT
     }
 
-    /** 1 始まりの現在行。行の手前・末尾の後では 0（JDBC の契約）。 */
+    /** 1-based current row. 0 before the first row and after the last (JDBC contract). */
     override fun getRow(): Int {
         requireOpen()
         return if (cursor in 0 until rows.size) cursor + 1 else 0
@@ -90,7 +90,7 @@ class D1ResultSet internal constructor(
 
     override fun isBeforeFirst(): Boolean {
         requireOpen()
-        // 行が 1 件も無いときは「最初の行の手前」も存在しない。
+        // With no rows there is no "before the first row" either.
         return rows.isNotEmpty() && cursor < 0
     }
 
@@ -109,7 +109,7 @@ class D1ResultSet internal constructor(
         return rows.isNotEmpty() && cursor == rows.size - 1
     }
 
-    /** D1 は 1 リクエストで全行を返すため、取得件数のヒントは通信を変えない。 */
+    /** D1 returns all rows in one request, so the fetch size hint changes nothing on the wire. */
     override fun getFetchSize(): Int {
         requireOpen()
         return fetchSize
@@ -117,7 +117,7 @@ class D1ResultSet internal constructor(
 
     override fun setFetchSize(rows: Int) {
         requireOpen()
-        if (rows < 0) throw SQLException("取得件数に負の値は指定できません: " + rows, "22023")
+        if (rows < 0) throw SQLException("Fetch size must not be negative: " + rows, "22023")
         fetchSize = rows
     }
 
@@ -129,7 +129,7 @@ class D1ResultSet internal constructor(
     override fun setFetchDirection(direction: Int) {
         requireOpen()
         if (direction != ResultSet.FETCH_FORWARD) {
-            throw SQLException("結果集合は前方向にしか進めません（FETCH_FORWARD のみ）", "0A000")
+            throw SQLException("Result sets can only move forward (FETCH_FORWARD only)", "0A000")
         }
     }
 
@@ -137,12 +137,12 @@ class D1ResultSet internal constructor(
 
     override fun <T : Any?> unwrap(iface: Class<T>?): T {
         if (iface == null || !iface.isInstance(this)) {
-            throw SQLException("この結果集合は " + iface?.name + " として扱えません", "0A000")
+            throw SQLException("This result set cannot be used as " + iface?.name, "0A000")
         }
         return iface.cast(this)
     }
 
-    /** D1 クライアント層は警告を生成しないため、警告チェーンは常に空。 */
+    /** The D1 client layer produces no warnings, so the warning chain is always empty. */
     override fun getWarnings(): java.sql.SQLWarning? {
         requireOpen()
         return null
@@ -168,7 +168,7 @@ class D1ResultSet internal constructor(
     override fun getInt(columnIndex: Int): Int {
         val asLong = getLong(columnIndex)
         if (asLong < Int.MIN_VALUE || asLong > Int.MAX_VALUE) {
-            throw SQLException("列 " + nameOf(columnIndex) + " の値は int で表現できません: " + asLong, "22003")
+            throw SQLException("The value of column " + nameOf(columnIndex) + " does not fit in int: " + asLong, "22003")
         }
         return asLong.toInt()
     }
@@ -219,7 +219,7 @@ class D1ResultSet internal constructor(
             "true", "1", "t", "y", "yes" -> true
             "false", "0", "f", "n", "no", "" -> false
             else -> throw SQLException(
-                "列 " + nameOf(columnIndex) + " の値を真偽値として解釈できません",
+                "The value of column " + nameOf(columnIndex) + " cannot be read as a boolean",
                 "22018",
             )
         }
@@ -241,22 +241,22 @@ class D1ResultSet internal constructor(
 
     override fun getObject(columnLabel: String?): Any? = getObject(indexOf(columnLabel))
 
-    /** トークンを持たないが、行データも出さない（値に秘密が載りうるため）。 */
+    /** Holds no token, but also omits row data, since values may contain secrets. */
     override fun toString(): String = "D1ResultSet(rows=" + rows.size + ", columns=" + columnNames.size + ")"
 
     private fun indexOf(columnLabel: String?): Int {
         requireOpen()
         val index = columnLabel?.lowercase()?.let { columnIndexes[it] }
-        return index ?: throw SQLException("列 " + columnLabel + " は結果集合にありません", "42S22")
+        return index ?: throw SQLException("Column " + columnLabel + " is not in the result set", "42S22")
     }
 
-    /** 値を 1 つ取り出し、NULL 判定を更新する。取得系はすべてここを通る。 */
+    /** Reads one value and updates the NULL flag. All getters go through here. */
     private fun valueAt(columnIndex: Int): JsonValue {
         requireOpen()
         requireOnRow()
         if (columnIndex < 1 || columnIndex > columnNames.size) {
             throw SQLException(
-                "列番号 " + columnIndex + " は範囲外です（1〜" + columnNames.size + "）",
+                "Column index " + columnIndex + " is out of range (1 to " + columnNames.size + ")",
                 "42S22",
             )
         }
@@ -268,34 +268,34 @@ class D1ResultSet internal constructor(
     private fun nameOf(columnIndex: Int): String = columnNames.getOrElse(columnIndex - 1) { "#$columnIndex" }
 
     private fun notNumeric(columnIndex: Int, text: String): SQLException =
-        SQLException("列 " + nameOf(columnIndex) + " の値を数値として解釈できません: " + text, "22018")
+        SQLException("The value of column " + nameOf(columnIndex) + " cannot be read as a number: " + text, "22018")
 
-    /** 配列・オブジェクト（D1 の BLOB を含む）は本 change では扱わない。 */
+    /** Arrays and objects (including D1 BLOBs) are not handled in this change. */
     private fun unsupportedValue(columnIndex: Int, value: JsonValue): SQLException {
-        val kind = if (value is JsonArray) "配列" else "オブジェクト"
+        val kind = if (value is JsonArray) "array" else "object"
         return D1Exceptions.unsupported(
             "java.sql.ResultSet",
-            "列 " + nameOf(columnIndex) + " の JSON " + kind + "値の取得",
+            "Reading a JSON " + kind + " value from column " + nameOf(columnIndex),
         )
     }
 
     private fun requireOpen() {
-        if (closed) throw SQLException("結果集合は既に閉じられています", "24000")
+        if (closed) throw SQLException("The result set is already closed", "24000")
     }
 
     private fun requireOnRow() {
-        if (cursor < 0) throw SQLException("まだ行の手前にあります（next を呼んでください）", "24000")
-        if (cursor >= rows.size) throw SQLException("最後の行を越えています", "24000")
+        if (cursor < 0) throw SQLException("The cursor is before the first row (call next)", "24000")
+        if (cursor >= rows.size) throw SQLException("The cursor is past the last row", "24000")
     }
 
     internal companion object {
 
         /**
-         * D1 を呼ばずに組み立てる結果集合。
+         * A result set built without calling D1.
          *
-         * メタデータの列挙・D1 非対応 PRAGMA への静的応答・空の結果集合をこれで賄い、
-         * カーソルと型変換の挙動が D1 由来の結果集合と揃うようにする（change C design.md D2）。
-         * 列は行が 0 件でも申告できるよう [columns] を正とする。
+         * Serves metadata listings, static responses to PRAGMAs D1 does not support, and empty results,
+         * so cursor and type conversion behavior match result sets from D1 (change C design.md D2).
+         * [columns] is authoritative, so columns can be reported even with zero rows.
          */
         fun local(
             columns: List<String>,
@@ -304,7 +304,7 @@ class D1ResultSet internal constructor(
         ): D1ResultSet {
             val mapped = rows.map { values ->
                 require(values.size == columns.size) {
-                    "行の値の数（" + values.size + "）が列数（" + columns.size + "）と一致しません"
+                    "Row value count (" + values.size + ") does not match column count (" + columns.size + ")"
                 }
                 columns.indices.associateTo(LinkedHashMap()) { columns[it] to values[it] }
             }

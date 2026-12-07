@@ -2,7 +2,7 @@ package dev.thinkami.d1jdbc.internal
 
 import java.sql.DatabaseMetaData
 
-/** [java.sql.DatabaseMetaData] の全メソッドを未実装として拒否する委譲先。 */
+/** Delegate that rejects every [java.sql.DatabaseMetaData] method as unimplemented. */
 object UnsupportedDatabaseMetaData : DatabaseMetaData {
 
     override fun allProceduresAreCallable(): Boolean =

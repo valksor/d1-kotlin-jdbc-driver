@@ -26,7 +26,6 @@ internal const val AUTH_ERROR_BODY = """
 {"success":false,"errors":[{"code":10000,"message":"Authentication error"}],"result":[]}
 """
 
-/** MockWebServer に向けた接続を用意する。 */
 internal fun connectTo(server: MockWebServer): Connection {
     val properties = Properties().apply {
         setProperty("user", CONN_ACCOUNT_ID)
@@ -45,8 +44,8 @@ internal fun withServer(block: (MockWebServer, Connection) -> Unit) {
 
 class D1ConnectionTest : FunSpec({
 
-    context("接続確立") {
-        test("接続の生成でリクエストは 1 件も送られない") {
+    context("establishing a connection") {
+        test("creating a connection sends no request") {
             MockWebServer().use { server ->
                 server.start()
 
@@ -56,7 +55,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("到達できないベース URL でも接続の生成自体は成功する") {
+        test("creating a connection succeeds even with an unreachable base URL") {
             val properties = Properties().apply {
                 setProperty("user", CONN_ACCOUNT_ID)
                 setProperty("password", CONN_API_TOKEN)
@@ -69,8 +68,8 @@ class D1ConnectionTest : FunSpec({
         }
     }
 
-    context("有効性確認") {
-        test("成功すると SELECT 1 を送って true") {
+    context("validity check") {
+        test("on success sends SELECT 1 and returns true") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
 
@@ -82,7 +81,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("認証エラーでは例外を投げず false") {
+        test("returns false without throwing on authentication errors") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 403, body = AUTH_ERROR_BODY))
 
@@ -90,7 +89,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("接続できない場合も例外を投げず false") {
+        test("returns false without throwing when unable to connect") {
             val properties = Properties().apply {
                 setProperty("user", CONN_ACCOUNT_ID)
                 setProperty("password", CONN_API_TOKEN)
@@ -102,7 +101,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("閉じた接続では false") {
+        test("returns false for a closed connection") {
             MockWebServer().use { server ->
                 server.start()
                 val connection = connectTo(server)
@@ -113,15 +112,15 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("負のタイムアウトは例外") {
+        test("a negative timeout throws") {
             withServer { _, connection ->
                 shouldThrow<SQLException> { connection.isValid(-1) }
             }
         }
     }
 
-    context("ライフサイクル") {
-        test("close は冪等") {
+    context("lifecycle") {
+        test("close is idempotent") {
             MockWebServer().use { server ->
                 server.start()
                 val connection = connectTo(server)
@@ -133,7 +132,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("閉じた接続からは文を生成できない") {
+        test("a closed connection cannot create statements") {
             MockWebServer().use { server ->
                 server.start()
                 val connection = connectTo(server)
@@ -143,7 +142,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("接続を閉じると開いていた文も閉じる") {
+        test("closing the connection closes open statements") {
             MockWebServer().use { server ->
                 server.start()
                 val connection = connectTo(server)
@@ -158,17 +157,17 @@ class D1ConnectionTest : FunSpec({
         }
     }
 
-    context("トランザクション制御") {
-        test("既定は自動コミット") {
+    context("transaction control") {
+        test("auto-commit is the default") {
             withServer { _, connection ->
                 connection.autoCommit shouldBe true
             }
         }
 
-        test("グリッド Submit と同じ呼び出し列がすべて成功する") {
-            // JetBrains IDE のグリッド編集は Tx モードや変更件数に関わらずこの経路を使い、
-            // トランザクション開始直後に防御的な rollback を無条件に呼ぶ
-            // （実機で確認・2026-08-12）。拒否するとグリッド編集そのものが使えない。
+        test("the same call sequence as a grid Submit succeeds") {
+            // JetBrains IDE grid editing takes this path regardless of Tx mode or number of changes,
+            // and unconditionally calls a defensive rollback right after starting the transaction
+            // (observed on 2026-08-12). Rejecting it would make grid editing unusable.
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
 
@@ -183,19 +182,19 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("無効化中でも各文は即時に送信される") {
+        test("each statement is sent immediately even while auto-commit is disabled") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
                 connection.autoCommit = false
 
                 connection.createStatement().executeUpdate("UPDATE t SET a = 1")
 
-                // commit を待たず送信済み = 実行はあくまで自動コミットのまま。
+                // Sent without waiting for commit, so execution is still auto-commit.
                 server.requestCount shouldBe 1
             }
         }
 
-        test("無効化中の commit は無操作で成功し、リクエストを送らない") {
+        test("commit while auto-commit is disabled succeeds as a no-op and sends no request") {
             withServer { server, connection ->
                 connection.autoCommit = false
 
@@ -205,24 +204,24 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("自動コミット中の commit は例外（JDBC の契約）") {
+        test("commit during auto-commit throws (JDBC contract)") {
             withServer { _, connection ->
                 shouldThrow<SQLException> { connection.commit() }
             }
         }
 
-        test("何も書き込んでいなければ rollback は無操作で成功する") {
+        test("rollback succeeds as a no-op when nothing was written") {
             withServer { server, connection ->
                 connection.autoCommit = false
 
-                // 取り消すべきものが無い rollback は「何も取り消さない」が真なので成功させる。
+                // With nothing to undo, "rolls back nothing" is true, so it succeeds.
                 connection.rollback()
 
                 server.requestCount shouldBe 0
             }
         }
 
-        test("読み取りだけなら rollback は成功する") {
+        test("rollback succeeds after reads only") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
                 connection.autoCommit = false
@@ -232,7 +231,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("書き込みの後の rollback は 0A000 で、取り消せないことを伝える") {
+        test("rollback after a write fails with 0A000 and says it cannot be undone") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
                 connection.autoCommit = false
@@ -241,11 +240,11 @@ class D1ConnectionTest : FunSpec({
                 val ex = shouldThrow<SQLFeatureNotSupportedException> { connection.rollback() }
 
                 ex.sqlState shouldBe "0A000"
-                ex.message!! shouldContain "取り消され"
+                ex.message!! shouldContain "not undone"
             }
         }
 
-        test("commit で区間が締まれば、その後の rollback は成功する") {
+        test("after commit closes the span a later rollback succeeds") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
                 connection.autoCommit = false
@@ -257,8 +256,8 @@ class D1ConnectionTest : FunSpec({
         }
     }
 
-    context("警告チェーン") {
-        test("警告は常に無く、null を返す") {
+    context("warning chain") {
+        test("there are never warnings and null is returned") {
             withServer { _, connection ->
                 connection.warnings shouldBe null
                 connection.clearWarnings()
@@ -266,7 +265,7 @@ class D1ConnectionTest : FunSpec({
             }
         }
 
-        test("閉じた接続の警告チェーンは例外") {
+        test("the warning chain of a closed connection throws") {
             MockWebServer().use { server ->
                 server.start()
                 val connection = connectTo(server)
@@ -278,8 +277,8 @@ class D1ConnectionTest : FunSpec({
         }
     }
 
-    context("シークレットの非漏洩") {
-        test("接続の文字列化にトークンが含まれない") {
+    context("no secret leakage") {
+        test("the connection string form does not contain the token") {
             withServer { _, connection ->
                 connection.toString() shouldNotContain CONN_API_TOKEN
                 connection.createStatement().toString() shouldNotContain CONN_API_TOKEN
@@ -287,8 +286,8 @@ class D1ConnectionTest : FunSpec({
         }
     }
 
-    context("DriverManager から得た接続でも同じ") {
-        test("メタデータと準備済み文が使え、未実装機能は 0A000") {
+    context("same behavior for connections from DriverManager") {
+        test("metadata and prepared statements work, and unimplemented features give 0A000") {
             MockWebServer().use { server ->
                 server.start()
                 val properties = Properties().apply {

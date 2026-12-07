@@ -9,17 +9,17 @@ import java.sql.ResultSetMetaData
 import java.sql.SQLException
 import java.sql.Types
 
-/** 整数・実数・文字列・真偽値・全行 NULL の 5 列を返す応答。 */
+/** Response with 5 columns: integer, real, string, boolean, and all-NULL. */
 private const val TYPED_ROWS_BODY = """
 {"success":true,"errors":[],"result":[{"results":[
-  {"n":42,"r":1.5,"s":"太郎","b":true,"nothing":null},
-  {"n":7,"r":2.5,"s":"次郎という長めの名前","b":false,"nothing":null}
+  {"n":42,"r":1.5,"s":"Zoë","b":true,"nothing":null},
+  {"n":7,"r":2.5,"s":"Chloé with a rather long name","b":false,"nothing":null}
 ],"meta":{"rows_read":2}}]}
 """
 
 class D1ResultSetMetaDataTest : FunSpec({
 
-    test("値の JSON 型から列の型を推定する") {
+    test("column types are inferred from the JSON type of values") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
@@ -30,12 +30,12 @@ class D1ResultSetMetaDataTest : FunSpec({
             md.getColumnType(2) shouldBe Types.DOUBLE
             md.getColumnType(3) shouldBe Types.VARCHAR
             md.getColumnType(4) shouldBe Types.BOOLEAN
-            // 値から判断できない列は文字列として扱う。
+            // Columns whose values give no clue are treated as strings.
             md.getColumnType(5) shouldBe Types.VARCHAR
         }
     }
 
-    test("型名とクラス名も型に合わせて返す") {
+    test("type names and class names match the type") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
@@ -53,7 +53,7 @@ class D1ResultSetMetaDataTest : FunSpec({
         }
     }
 
-    test("数値列だけが符号付き、文字列列だけが大文字小文字を区別する") {
+    test("only numeric columns are signed and only string columns are case-sensitive") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
@@ -67,7 +67,7 @@ class D1ResultSetMetaDataTest : FunSpec({
         }
     }
 
-    test("結果集合からは分からない申告は不明を表す値を返す") {
+    test("things a result set cannot know return the unknown values") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
@@ -84,19 +84,19 @@ class D1ResultSetMetaDataTest : FunSpec({
         }
     }
 
-    test("表示幅は実際の値と列名から決まる") {
+    test("display size comes from actual values and column names") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
             val md = connection.createStatement().executeQuery("SELECT * FROM t").metaData
 
-            md.getColumnDisplaySize(3) shouldBe "次郎という長めの名前".length
-            // 値が無い列でも列名ぶんの幅は確保する。
+            md.getColumnDisplaySize(3) shouldBe "Chloé with a rather long name".length
+            // A column without values still gets the width of its name.
             md.getColumnDisplaySize(5) shouldBeGreaterThanOrEqual "nothing".length
         }
     }
 
-    test("グリッドが呼ぶ申告はどれも例外にならない") {
+    test("no report the grid asks for throws") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
@@ -119,7 +119,7 @@ class D1ResultSetMetaDataTest : FunSpec({
         }
     }
 
-    test("範囲外の列番号はどの申告でも例外") {
+    test("an out-of-range column index throws for every report") {
         withServer { server, connection ->
             server.enqueue(MockResponse(code = 200, body = TYPED_ROWS_BODY))
 
@@ -132,7 +132,7 @@ class D1ResultSetMetaDataTest : FunSpec({
         }
     }
 
-    test("メタデータの列挙が返す結果集合でも申告できる") {
+    test("metadata listing result sets can also report") {
         withServer { _, connection ->
             val md = connection.metaData.tableTypes.metaData
 

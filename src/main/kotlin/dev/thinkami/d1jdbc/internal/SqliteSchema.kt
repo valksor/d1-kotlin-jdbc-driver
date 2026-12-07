@@ -3,38 +3,38 @@ package dev.thinkami.d1jdbc.internal
 import java.sql.Types
 
 /**
- * スキーマ問い合わせ（`sqlite_master` / PRAGMA）を組み立て、その結果を JDBC の語彙へ写すための規則。
+ * Rules for building schema queries (`sqlite_master` / PRAGMA) and mapping results to JDBC terms.
  *
- * メタデータ列挙はテーブル名を SQL に埋め込むため、識別子のクォートをここに集約して
- * 組み立て箇所ごとの取りこぼしを防ぐ（change C design.md D1）。
+ * Metadata listings embed table names in SQL, so identifier quoting is centralized here
+ * to keep each call site from missing it (change C design.md D1).
  */
 object SqliteSchema {
 
-    /** Cloudflare D1 が内部で使うテーブルの接頭辞。 */
+    /** Prefix of tables used internally by Cloudflare D1. */
     private const val D1_INTERNAL_PREFIX = "_cf_"
 
-    /** SQLite 自身が内部で使うテーブルの接頭辞。 */
+    /** Prefix of tables used internally by SQLite itself. */
     private const val SQLITE_INTERNAL_PREFIX = "sqlite_"
 
     /**
-     * 識別子を SQL に埋め込める形にクォートする。
+     * Quotes an identifier for embedding in SQL.
      *
-     * 二重引用符で囲み、中の二重引用符は 2 つ重ねて無害化する。これを通さずに名前を
-     * 連結すると、名前の中の引用符で SQL の構造が壊れる（PLAN.md §5 の観点 6）。
+     * Wraps it in double quotes and doubles any inside. Concatenating a name without this lets
+     * a quote in the name break the SQL structure (PLAN.md §5, point 6).
      */
     fun quoteIdentifier(name: String): String = "\"" + name.replace("\"", "\"\"") + "\""
 
     /**
-     * 文字列リテラルとして SQL に埋め込める形にクォートする。
-     * PRAGMA の引数やパターン照合の比較値に使う。
+     * Quotes a value for embedding in SQL as a string literal.
+     * Used for PRAGMA arguments and pattern comparison values.
      */
     fun quoteLiteral(value: String): String = "'" + value.replace("'", "''") + "'"
 
     /**
-     * 利用者に見せないテーブルかどうか。
+     * Whether the table is hidden from users.
      *
-     * D1 の `_cf_*` と SQLite の `sqlite_*` は IDE のスキーマツリーに出すと
-     * 実体のないノードとして混乱を招くため、列挙から落とす（PLAN.md §5 の観点 3）。
+     * D1 `_cf_*` and SQLite `sqlite_*` tables would appear in the IDE schema tree as confusing
+     * phantom nodes, so they are dropped from listings (PLAN.md §5, point 3).
      */
     fun isInternalTable(name: String): Boolean {
         val lowered = name.lowercase()
@@ -42,17 +42,17 @@ object SqliteSchema {
     }
 
     /**
-     * SQLite の宣言型を JDBC の型コードへ写す。
+     * Maps a SQLite declared type to a JDBC type code.
      *
-     * SQLite の型は値ごとのアフィニティなので厳密な対応は取れない。CREATE TABLE の宣言型に
-     * 現れる語から SQLite の型アフィニティ規則と同じ順で判定し、IDE が列を扱える程度の
-     * 近似を返す（change C design.md Non-Goals）。
+     * SQLite types are per-value affinities, so no exact mapping exists. Words in the CREATE TABLE
+     * declared type are checked in the order of SQLite's affinity rules, giving an approximation good
+     * enough for IDEs to handle the column (change C design.md Non-Goals).
      */
     fun jdbcTypeOf(declaredType: String?): Int {
         val type = declaredType?.uppercase() ?: return Types.OTHER
         return when {
             type.isBlank() -> Types.OTHER
-            // 判定順は SQLite の型アフィニティ規則に合わせる（INT より先に CHAR を見ない）。
+            // Check order follows SQLite's affinity rules (do not test CHAR before INT).
             type.contains("INT") -> Types.INTEGER
             type.contains("CHAR") || type.contains("CLOB") || type.contains("TEXT") -> Types.VARCHAR
             type.contains("BLOB") -> Types.BLOB
@@ -64,10 +64,10 @@ object SqliteSchema {
     }
 
     /**
-     * JDBC のメタデータ検索パターン（`%` が任意長、`_` が 1 文字）を照合器へ変換する。
+     * Converts a JDBC metadata search pattern (`%` any length, `_` one character) into a matcher.
      *
-     * SQLite の LIKE へ流さずクライアント側で照合し、エスケープ規則を自分で握る
-     * （change C design.md D1）。null は「絞り込みなし」を意味する。
+     * Matching happens on the client instead of SQLite LIKE, so the escape rules are ours
+     * (change C design.md D1). null means no filtering.
      */
     fun patternMatcher(pattern: String?): (String) -> Boolean {
         if (pattern == null || pattern == "%") return { true }

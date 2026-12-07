@@ -9,7 +9,6 @@ import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.SQLFeatureNotSupportedException
 
-/** 1 行だけの結果を返す応答を組み立てる。 */
 private fun rowBody(vararg columns: Pair<String, String>): String {
     val members = columns.joinToString(",") { (name, json) -> "\"$name\":$json" }
     return """{"success":true,"errors":[],"result":[{"results":[{$members}],"meta":{}}]}"""
@@ -26,15 +25,15 @@ private fun singleRow(vararg columns: Pair<String, String>, block: (ResultSet) -
 
 private const val TWO_COLUMN_BODY = """
 {"success":true,"errors":[],"result":[{"results":[
-  {"id":1,"name":"太郎"},
-  {"id":2,"name":"次郎"}
+  {"id":1,"name":"Zoë"},
+  {"id":2,"name":"Chloé"}
 ],"meta":{}}]}
 """
 
 class D1ResultSetTest : FunSpec({
 
-    context("カーソル") {
-        test("生成直後は最初の行の手前にある") {
+    context("cursor") {
+        test("starts before the first row") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_COLUMN_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id, name FROM t")
@@ -43,7 +42,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("末尾を越えたら false を返し続ける") {
+        test("keeps returning false past the end") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_COLUMN_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id, name FROM t")
@@ -55,7 +54,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("末尾の後で列を取ろうとすると例外") {
+        test("reading a column after the end throws") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_COLUMN_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id, name FROM t")
@@ -65,7 +64,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("閉じた結果集合は操作できない") {
+        test("a closed result set cannot be used") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TWO_COLUMN_BODY))
                 val rs = connection.createStatement().executeQuery("SELECT id, name FROM t")
@@ -79,42 +78,42 @@ class D1ResultSetTest : FunSpec({
         }
     }
 
-    context("列の指定") {
-        test("1 始まりの列番号でアクセスする") {
-            singleRow("id" to "1", "name" to "\"太郎\"") { rs ->
+    context("column selection") {
+        test("access by 1-based column index") {
+            singleRow("id" to "1", "name" to "\"Zoë\"") { rs ->
                 rs.getInt(1) shouldBe 1
-                rs.getString(2) shouldBe "太郎"
+                rs.getString(2) shouldBe "Zoë"
             }
         }
 
-        test("範囲外の列番号は例外") {
-            singleRow("id" to "1", "name" to "\"太郎\"") { rs ->
+        test("an out-of-range column index throws") {
+            singleRow("id" to "1", "name" to "\"Zoë\"") { rs ->
                 shouldThrow<SQLException> { rs.getInt(0) }
                 shouldThrow<SQLException> { rs.getInt(3) }
             }
         }
 
-        test("列名の照合は大文字小文字を区別しない") {
-            singleRow("name" to "\"太郎\"") { rs ->
-                rs.getString("NAME") shouldBe "太郎"
-                rs.getString("Name") shouldBe "太郎"
+        test("column name matching is case-insensitive") {
+            singleRow("name" to "\"Zoë\"") { rs ->
+                rs.getString("NAME") shouldBe "Zoë"
+                rs.getString("Name") shouldBe "Zoë"
             }
         }
 
-        test("存在しない列名は名前入りの例外") {
-            singleRow("name" to "\"太郎\"") { rs ->
+        test("an unknown column name throws with the name") {
+            singleRow("name" to "\"Zoë\"") { rs ->
                 val ex = shouldThrow<SQLException> { rs.getString("missing") }
                 ex.message!! shouldContain "missing"
             }
         }
 
-        test("列番号から列名を引ける") {
-            singleRow("id" to "1", "name" to "\"太郎\"") { rs ->
+        test("column names can be looked up by index") {
+            singleRow("id" to "1", "name" to "\"Zoë\"") { rs ->
                 rs.findColumn("name") shouldBe 2
             }
         }
 
-        test("列の順序は D1 が返した順を保つ") {
+        test("column order is the order D1 returned") {
             singleRow("z" to "1", "a" to "2", "m" to "3") { rs ->
                 rs.metaData.getColumnName(1) shouldBe "z"
                 rs.metaData.getColumnName(2) shouldBe "a"
@@ -123,8 +122,8 @@ class D1ResultSetTest : FunSpec({
         }
     }
 
-    context("値の型変換") {
-        test("整数はどの数値型でも取れる") {
+    context("value type conversion") {
+        test("integers can be read as any numeric type") {
             singleRow("v" to "42") { rs ->
                 rs.getInt("v") shouldBe 42
                 rs.getLong("v") shouldBe 42L
@@ -134,7 +133,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("実数の整数取得は小数部を切り捨てる") {
+        test("reading a real as an integer truncates the fraction") {
             singleRow("v" to "3.9") { rs ->
                 rs.getInt("v") shouldBe 3
                 rs.getLong("v") shouldBe 3L
@@ -143,7 +142,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("数値として解釈できる文字列は変換できる") {
+        test("numeric strings can be converted") {
             singleRow("v" to "\"123\"") { rs ->
                 rs.getInt("v") shouldBe 123
                 rs.getDouble("v") shouldBe 123.0
@@ -151,7 +150,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("数値でない文字列の数値取得は例外") {
+        test("reading a non-numeric string as a number throws") {
             singleRow("v" to "\"abc\"") { rs ->
                 shouldThrow<SQLException> { rs.getInt("v") }
                 shouldThrow<SQLException> { rs.getLong("v") }
@@ -159,14 +158,14 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("int で表現できない大きさは例外") {
+        test("a value too large for int throws") {
             singleRow("v" to "9223372036854775807") { rs ->
                 rs.getLong("v") shouldBe Long.MAX_VALUE
                 shouldThrow<SQLException> { rs.getInt("v") }
             }
         }
 
-        test("真偽値は数値・文字列からも取れる") {
+        test("booleans can be read from numbers and strings") {
             singleRow("t" to "1", "f" to "0", "s" to "\"TRUE\"", "e" to "\"\"") { rs ->
                 rs.getBoolean("t") shouldBe true
                 rs.getBoolean("f") shouldBe false
@@ -175,13 +174,13 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("真偽値として解釈できない文字列は例外") {
+        test("a string that is not a boolean throws") {
             singleRow("v" to "\"maybe\"") { rs ->
                 shouldThrow<SQLException> { rs.getBoolean("v") }
             }
         }
 
-        test("JSON の真偽値") {
+        test("JSON booleans") {
             singleRow("v" to "true") { rs ->
                 rs.getBoolean("v") shouldBe true
                 rs.getString("v") shouldBe "true"
@@ -189,7 +188,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("配列やオブジェクトの列は 0A000") {
+        test("array or object columns give 0A000") {
             singleRow("v" to "[1,2,3]") { rs ->
                 shouldThrow<SQLFeatureNotSupportedException> { rs.getObject("v") }.sqlState shouldBe "0A000"
                 shouldThrow<SQLFeatureNotSupportedException> { rs.getString("v") }
@@ -197,8 +196,8 @@ class D1ResultSetTest : FunSpec({
         }
     }
 
-    context("NULL の扱い") {
-        test("NULL はゼロ値と null で返り、wasNull が true") {
+    context("NULL handling") {
+        test("NULL returns zero values and null, and wasNull is true") {
             singleRow("v" to "null") { rs ->
                 rs.getString("v") shouldBe null
                 rs.wasNull() shouldBe true
@@ -211,7 +210,7 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("wasNull は列取得のたびに更新される") {
+        test("wasNull is updated on every column read") {
             singleRow("n" to "null", "v" to "1") { rs ->
                 rs.getString("n")
                 rs.wasNull() shouldBe true
@@ -222,9 +221,9 @@ class D1ResultSetTest : FunSpec({
         }
     }
 
-    context("結果集合メタデータ") {
-        test("列数と列名・ラベルを返す") {
-            singleRow("id" to "1", "name" to "\"太郎\"") { rs ->
+    context("result set metadata") {
+        test("returns column count, names, and labels") {
+            singleRow("id" to "1", "name" to "\"Zoë\"") { rs ->
                 val meta = rs.metaData
 
                 meta.columnCount shouldBe 2
@@ -233,14 +232,14 @@ class D1ResultSetTest : FunSpec({
             }
         }
 
-        test("範囲外の列番号は例外") {
+        test("metadata with an out-of-range column index throws") {
             singleRow("id" to "1") { rs ->
                 shouldThrow<SQLException> { rs.metaData.getColumnName(2) }
                 shouldThrow<SQLException> { rs.metaData.getColumnName(0) }
             }
         }
 
-        test("0 行でも列は分からないので列数 0") {
+        test("with zero rows columns are unknown, so the count is 0") {
             withServer { server, connection ->
                 server.enqueue(
                     MockResponse(

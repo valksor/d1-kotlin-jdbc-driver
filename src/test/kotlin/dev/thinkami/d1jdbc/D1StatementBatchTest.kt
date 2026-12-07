@@ -15,7 +15,7 @@ import java.sql.BatchUpdateException
 import java.sql.SQLException
 import java.sql.Statement
 
-/** 3 文ぶんの結果が並んで返る、複数文リクエストの成功応答。 */
+/** Success response of a multi-statement request with results for 3 statements. */
 private const val THREE_STATEMENTS_BODY = """
 {"success":true,"errors":[],"result":[
   {"results":[],"meta":{"changes":1,"last_row_id":1}},
@@ -49,8 +49,8 @@ private fun MockWebServer.takeSql(): String {
 
 class D1StatementBatchTest : FunSpec({
 
-    context("文のバッチ実行") {
-        test("積んだ SQL を 1 リクエストにまとめ、文ごとの更新件数を返す") {
+    context("statement batch execution") {
+        test("combines the added SQL into one request and returns per-statement update counts") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_STATEMENTS_BODY))
                 val statement = connection.createStatement()
@@ -69,7 +69,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("文末のセミコロンは重複しない") {
+        test("trailing semicolons are not duplicated") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_STATEMENTS_BODY))
                 val statement = connection.createStatement()
@@ -79,12 +79,12 @@ class D1StatementBatchTest : FunSpec({
                 statement.addBatch("INSERT INTO t VALUES (3)")
                 statement.executeBatch()
 
-                // 連続したセミコロンは空文として D1 に拒否されるため、現れてはならない。
+                // Consecutive semicolons are an empty statement that D1 rejects, so they must not appear.
                 server.takeSql() shouldNotContain ";;"
             }
         }
 
-        test("いずれかの文が失敗すると更新件数は空のまま BatchUpdateException") {
+        test("if any statement fails, a BatchUpdateException with empty update counts") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 400, body = CONSTRAINT_ERROR_BODY))
                 val statement = connection.createStatement()
@@ -94,13 +94,13 @@ class D1StatementBatchTest : FunSpec({
 
                 val ex = shouldThrow<BatchUpdateException> { statement.executeBatch() }
 
-                // D1 は失敗位置を返さず、先行文もロールバックされるので件数を捏造しない。
+                // D1 returns no failure position and rolls back earlier statements, so no counts are invented.
                 ex.updateCounts shouldBe IntArray(0)
-                ex.message!! shouldContain "残っていません"
+                ex.message!! shouldContain "no effect"
             }
         }
 
-        test("空のバッチは空配列を返し、リクエストを送らない") {
+        test("an empty batch returns an empty array and sends no request") {
             withServer { server, connection ->
                 connection.createStatement().executeBatch() shouldBe IntArray(0)
 
@@ -108,7 +108,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("実行後とクリア後は記録済み SQL が空になる") {
+        test("recorded SQL is empty after execution and after clear") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = THREE_STATEMENTS_BODY))
                 val statement = connection.createStatement()
@@ -125,13 +125,13 @@ class D1StatementBatchTest : FunSpec({
         }
     }
 
-    context("生成キーの取得") {
-        test("生成キーを要求した実行では last_row_id が 1 行で返る") {
+    context("generated keys") {
+        test("when requested, last_row_id is returned as one row") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = INSERT_KEY_BODY))
                 val statement = connection.createStatement()
 
-                statement.executeUpdate("INSERT INTO t (name) VALUES ('太郎')", Statement.RETURN_GENERATED_KEYS)
+                statement.executeUpdate("INSERT INTO t (name) VALUES ('Zoë')", Statement.RETURN_GENERATED_KEYS)
 
                 val keys = statement.generatedKeys
                 keys shouldNotBe null
@@ -141,12 +141,12 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("要求しなかった実行では空の結果集合を返す") {
+        test("when not requested, an empty result set is returned") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = INSERT_KEY_BODY))
                 val statement = connection.createStatement()
 
-                statement.executeUpdate("INSERT INTO t (name) VALUES ('太郎')")
+                statement.executeUpdate("INSERT INTO t (name) VALUES ('Zoë')")
 
                 val keys = statement.generatedKeys
                 keys shouldNotBe null
@@ -155,7 +155,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("last_row_id が返らない実行では空の結果集合を返す") {
+        test("when no last_row_id comes back, an empty result set is returned") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = NO_KEY_BODY))
                 val statement = connection.createStatement()
@@ -166,7 +166,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("実行前でも空の結果集合を返し、null にはならない") {
+        test("even before execution an empty result set is returned, never null") {
             withServer { _, connection ->
                 val keys = connection.createStatement().generatedKeys
 
@@ -175,7 +175,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("準備済み文でも生成キーを取り出せる") {
+        test("generated keys are available from prepared statements too") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = INSERT_KEY_BODY))
 
@@ -183,7 +183,7 @@ class D1StatementBatchTest : FunSpec({
                     "INSERT INTO t (name) VALUES (?)",
                     Statement.RETURN_GENERATED_KEYS,
                 )
-                statement.setString(1, "太郎")
+                statement.setString(1, "Zoë")
                 statement.executeUpdate()
 
                 val keys = statement.generatedKeys
@@ -193,8 +193,8 @@ class D1StatementBatchTest : FunSpec({
         }
     }
 
-    context("D1 非対応 PRAGMA の横取り") {
-        test("静的応答の対象はリクエストを送らず 1 行を返す") {
+    context("intercepting PRAGMAs D1 does not support") {
+        test("statically answered PRAGMAs return one row without a request") {
             withServer { server, connection ->
                 val rs = connection.createStatement().executeQuery("PRAGMA journal_mode")
 
@@ -205,7 +205,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("値の設定を伴う呼び出しも横取りして成功させる") {
+        test("calls that set a value are also intercepted and succeed") {
             withServer { server, connection ->
                 connection.createStatement().execute("PRAGMA synchronous = FULL") shouldBe true
 
@@ -213,10 +213,10 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("D1 が受け付ける PRAGMA は静的応答表に入れず素通しする") {
+        test("PRAGMAs D1 accepts are kept out of the static table and passed through") {
             withServer { server, connection ->
-                // foreign_keys / page_size / recursive_triggers は D1 が自分で答える
-                // （実 D1 で実測・2026-08-12）。横取りすると実際の設定と食い違う。
+                // D1 answers foreign_keys / page_size / recursive_triggers itself
+                // (measured on a real D1, 2026-08-12). Intercepting them would contradict the actual settings.
                 server.enqueue(
                     MockResponse(
                         code = 200,
@@ -234,7 +234,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("大文字小文字とスキーマ修飾があっても横取りする") {
+        test("intercepts regardless of case and schema qualifier") {
             withServer { server, connection ->
                 val statement = connection.createStatement()
 
@@ -244,7 +244,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("D1 が受け付ける PRAGMA はそのまま送る") {
+        test("PRAGMAs D1 accepts are sent unchanged") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TABLE_INFO_BODY))
 
@@ -257,7 +257,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("PRAGMA でない文は横取りしない") {
+        test("non-PRAGMA statements are not intercepted") {
             withServer { server, connection ->
                 server.enqueue(MockResponse(code = 200, body = TABLE_INFO_BODY))
 
@@ -267,23 +267,23 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("SQLite イントロスペクタが使う列挙系 PRAGMA も静的応答する") {
+        test("listing PRAGMAs used by the SQLite introspector are also answered statically") {
             withServer { server, connection ->
                 val statement = connection.createStatement()
 
-                // database_list: 常に main の 1 件。
+                // database_list: always the single entry main.
                 val databases = statement.executeQuery("PRAGMA database_list")
                 databases.next() shouldBe true
                 databases.getInt("seq") shouldBe 0
                 databases.getString("name") shouldBe "main"
                 databases.next() shouldBe false
 
-                // collation_list: SQLite 組み込みの既定照合順序。
+                // collation_list: SQLite's built-in default collations.
                 val collations = statement.executeQuery("PRAGMA collation_list")
                 val names = buildList { while (collations.next()) add(collations.getString("name")) }
                 names shouldBe listOf("BINARY", "NOCASE", "RTRIM")
 
-                // 空で応じるものも列構成は返す。
+                // Even empty answers include the columns.
                 val functions = statement.executeQuery("PRAGMA function_list")
                 functions.next() shouldBe false
                 functions.metaData.getColumnName(1) shouldBe "name"
@@ -292,7 +292,7 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("閉じた文では横取り対象の PRAGMA も実行できない") {
+        test("a closed statement cannot run intercepted PRAGMAs either") {
             withServer { _, connection ->
                 val statement = connection.createStatement()
                 statement.close()

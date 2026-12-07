@@ -10,21 +10,21 @@ import java.sql.SQLInvalidAuthorizationSpecException
 import java.sql.SQLSyntaxErrorException
 
 /**
- * 実 D1 に対する異常系。
+ * Error cases against a real D1.
  *
- * 例外の種別・SQLState が design.md §1-3 の割り当てどおりに届くことを、モックではなく
- * 実際の Cloudflare の応答で確かめる。トークン値は一切アサーションに載せない。
+ * Checks against actual Cloudflare responses, not mocks, that exception types and SQLStates
+ * arrive as assigned in design.md §1-3. Token values are never put in assertions.
  */
 @EnabledIf(RequiresD1::class)
 class D1ErrorIntegrationTest : FunSpec({
 
-    test("不正なトークンでは isValid が false") {
+    test("isValid is false with a bad token") {
         D1TestEnvironment.connectWithBadToken().use { connection ->
             connection.isValid(10) shouldBe false
         }
     }
 
-    test("不正なトークンでのクエリは 28000") {
+    test("a query with a bad token gives 28000") {
         D1TestEnvironment.connectWithBadToken().use { connection ->
             val ex = shouldThrow<SQLInvalidAuthorizationSpecException> {
                 connection.createStatement().use { it.executeQuery("SELECT 1") }
@@ -34,13 +34,13 @@ class D1ErrorIntegrationTest : FunSpec({
         }
     }
 
-    test("認証失敗の例外にトークンらしき文字列が載らない") {
+    test("the authentication exception contains no token-like string") {
         D1TestEnvironment.connectWithBadToken().use { connection ->
             val ex = shouldThrow<SQLException> {
                 connection.createStatement().use { it.executeQuery("SELECT 1") }
             }
 
-            // 実トークンも、テスト用のダミートークンも例外には現れない。
+            // Neither the real token nor the test dummy token appears in the exception.
             ex.toString() shouldNotContain "definitely-not-a-valid-token"
             System.getenv(D1TestEnvironment.API_TOKEN_VAR)?.let { token ->
                 ex.toString() shouldNotContain token
@@ -48,7 +48,7 @@ class D1ErrorIntegrationTest : FunSpec({
         }
     }
 
-    test("存在しないテーブルへの SELECT は 42000") {
+    test("SELECT from a missing table gives 42000") {
         D1TestEnvironment.connect().use { connection ->
             val missing = D1TestEnvironment.tableName("missing")
 
@@ -60,7 +60,7 @@ class D1ErrorIntegrationTest : FunSpec({
         }
     }
 
-    test("構文エラーは 42000") {
+    test("a syntax error gives 42000") {
         D1TestEnvironment.connect().use { connection ->
             val ex = shouldThrow<SQLSyntaxErrorException> {
                 connection.createStatement().use { it.executeQuery("SELCT 1") }

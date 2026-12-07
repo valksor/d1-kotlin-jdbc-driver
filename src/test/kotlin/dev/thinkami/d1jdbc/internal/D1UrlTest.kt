@@ -19,74 +19,74 @@ private fun credentials(): Properties = props("user" to ACCOUNT_ID, "password" t
 
 class D1UrlTest : FunSpec({
 
-    context("自ドライバー宛 URL の判定") {
-        test("自分宛の URL を受理する") {
+    context("recognizing this driver's URL") {
+        test("accepts its own URL") {
             D1Url.accepts(URL) shouldBe true
         }
 
-        test("サブプロトコルの照合は大文字小文字を区別しない") {
+        test("subprotocol matching is case-insensitive") {
             D1Url.accepts("JDBC:CLOUDFLARE:D1://$DATABASE_ID") shouldBe true
         }
 
-        test("他ドライバー宛の URL は受理しない") {
+        test("does not accept another driver's URL") {
             D1Url.accepts("jdbc:postgresql://localhost/db") shouldBe false
             D1Url.accepts("jdbc:sqlite:/tmp/a.db") shouldBe false
             D1Url.accepts("jdbc:cloudflare:d2://$DATABASE_ID") shouldBe false
         }
 
-        test("null は受理しない") {
+        test("does not accept null") {
             D1Url.accepts(null) shouldBe false
         }
 
-        test("自分宛かどうかの判定は形式の正しさを見ない") {
-            // 不正な URL でも「自分宛」なら受理し、パース時に例外で理由を伝える。
+        test("recognizing its own URL ignores format validity") {
+            // An invalid URL that is ours is accepted, and parsing explains why with an exception.
             D1Url.accepts("jdbc:cloudflare:d1://not-a-uuid") shouldBe true
         }
     }
 
-    context("database_id の取り出しと検証") {
-        test("UUID を database_id として取り出す") {
+    context("extracting and validating database_id") {
+        test("extracts the UUID as database_id") {
             D1Url.parse(URL, credentials()).databaseId shouldBe DATABASE_ID
         }
 
-        test("末尾のスラッシュのみは許容する") {
+        test("only a trailing slash is allowed") {
             D1Url.parse("$URL/", credentials()).databaseId shouldBe DATABASE_ID
         }
 
-        test("UUID でない database_id は拒否する") {
+        test("rejects a non-UUID database_id") {
             val ex = shouldThrow<D1UrlException> {
                 D1Url.parse("jdbc:cloudflare:d1://not-a-uuid", credentials())
             }
             ex.message!! shouldContain "not-a-uuid"
         }
 
-        test("桁数の足りない UUID は拒否する") {
+        test("rejects a UUID with too few digits") {
             shouldThrow<D1UrlException> {
                 D1Url.parse("jdbc:cloudflare:d1://3f1a2b4c-5d6e-4f70-8a91-b2c3d4e5f60", credentials())
             }
         }
 
-        test("16 進以外の文字を含む UUID は拒否する") {
+        test("rejects a UUID with non-hex characters") {
             shouldThrow<D1UrlException> {
                 D1Url.parse("jdbc:cloudflare:d1://3f1a2b4c-5d6e-4f70-8a91-b2c3d4e5f60z", credentials())
             }
         }
 
-        test("database_id が空なら拒否する") {
+        test("rejects an empty database_id") {
             val ex = shouldThrow<D1UrlException> { D1Url.parse("jdbc:cloudflare:d1://", credentials()) }
             ex.message!! shouldContain "database_id"
         }
 
-        test("想定外のパス要素は拒否する") {
+        test("rejects unexpected path elements") {
             val ex = shouldThrow<D1UrlException> { D1Url.parse("$URL/extra", credentials()) }
             ex.message!! shouldContain "extra"
         }
 
-        test("ホスト部が // で始まらない URL は拒否する") {
+        test("rejects a URL whose host part does not start with //") {
             shouldThrow<D1UrlException> { D1Url.parse("jdbc:cloudflare:d1:$DATABASE_ID", credentials()) }
         }
 
-        test("ユーザー情報部付きの URL は拒否し、値を漏らさない") {
+        test("rejects a URL with user info without leaking the value") {
             val ex = shouldThrow<D1UrlException> {
                 D1Url.parse("jdbc:cloudflare:d1://$ACCOUNT_ID:$API_TOKEN@$DATABASE_ID", credentials())
             }
@@ -94,42 +94,42 @@ class D1UrlTest : FunSpec({
         }
     }
 
-    context("クエリパラメータの拒否") {
-        test("未知のクエリパラメータはパラメータ名を示して拒否する") {
+    context("rejecting query parameters") {
+        test("rejects an unknown query parameter and names it") {
             val ex = shouldThrow<D1UrlException> { D1Url.parse("$URL?retries=5", credentials()) }
             ex.message!! shouldContain "retries"
         }
 
-        test("baseUrl は URL クエリでは指定できない") {
+        test("baseUrl cannot be set in the URL query") {
             val ex = shouldThrow<D1UrlException> {
                 D1Url.parse("$URL?baseUrl=https://evil.example", credentials())
             }
             ex.message!! shouldContain "baseUrl"
         }
 
-        test("フラグメント付きの URL は拒否する") {
+        test("rejects a URL with a fragment") {
             shouldThrow<D1UrlException> { D1Url.parse("$URL#frag", credentials()) }
         }
 
-        test("空のクエリ文字列も拒否する") {
+        test("rejects an empty query string too") {
             shouldThrow<D1UrlException> { D1Url.parse("$URL?", credentials()) }
         }
     }
 
-    context("認証情報の解決") {
-        test("user / password で解決する") {
+    context("resolving credentials") {
+        test("resolves with user / password") {
             val settings = D1Url.parse(URL, credentials())
             settings.accountId shouldBe ACCOUNT_ID
             settings.apiToken shouldBe API_TOKEN
         }
 
-        test("accountId / apiToken で解決する") {
+        test("resolves with accountId / apiToken") {
             val settings = D1Url.parse(URL, props("accountId" to ACCOUNT_ID, "apiToken" to API_TOKEN))
             settings.accountId shouldBe ACCOUNT_ID
             settings.apiToken shouldBe API_TOKEN
         }
 
-        test("両経路の値が一致していれば受理する") {
+        test("accepts matching values from both routes") {
             val settings = D1Url.parse(
                 URL,
                 props(
@@ -143,7 +143,7 @@ class D1UrlTest : FunSpec({
             settings.apiToken shouldBe API_TOKEN
         }
 
-        test("account_id が両経路で矛盾したら拒否する") {
+        test("rejects conflicting account_id from the two routes") {
             val ex = shouldThrow<D1UrlException> {
                 D1Url.parse(URL, props("user" to ACCOUNT_ID, "accountId" to "99999", "password" to API_TOKEN))
             }
@@ -151,7 +151,7 @@ class D1UrlTest : FunSpec({
             ex.message!! shouldContain "accountId"
         }
 
-        test("API トークンが両経路で矛盾したら拒否し、値を漏らさない") {
+        test("rejects conflicting API tokens without leaking the values") {
             val ex = shouldThrow<D1UrlException> {
                 D1Url.parse(URL, props("user" to ACCOUNT_ID, "password" to API_TOKEN, "apiToken" to "other"))
             }
@@ -160,45 +160,45 @@ class D1UrlTest : FunSpec({
             ex.message!! shouldNotContain API_TOKEN
         }
 
-        test("API トークンが無ければ拒否する") {
+        test("rejects a missing API token") {
             val ex = shouldThrow<D1UrlException> { D1Url.parse(URL, props("user" to ACCOUNT_ID)) }
             ex.message!! shouldContain "password"
         }
 
-        test("account_id が無ければ拒否する") {
+        test("rejects a missing account_id") {
             val ex = shouldThrow<D1UrlException> { D1Url.parse(URL, props("password" to API_TOKEN)) }
             ex.message!! shouldContain "user"
         }
 
-        test("プロパティが空なら account_id の不足として拒否する") {
+        test("empty properties are rejected as a missing account_id") {
             shouldThrow<D1UrlException> { D1Url.parse(URL, Properties()) }
         }
     }
 
-    context("baseUrl の解決") {
-        test("既定値は Cloudflare の API エンドポイント") {
+    context("resolving baseUrl") {
+        test("the default is the Cloudflare API endpoint") {
             D1Url.parse(URL, credentials()).baseUrl shouldBe D1HttpClient.DEFAULT_BASE_URL
         }
 
-        test("プロパティで上書きできる") {
+        test("can be overridden with a property") {
             val properties = credentials().apply { setProperty("baseUrl", "http://localhost:8080") }
             D1Url.parse(URL, properties).baseUrl shouldBe "http://localhost:8080"
         }
 
-        test("空の baseUrl は拒否する") {
+        test("rejects an empty baseUrl") {
             val properties = credentials().apply { setProperty("baseUrl", "  ") }
             shouldThrow<D1UrlException> { D1Url.parse(URL, properties) }
         }
     }
 
-    context("未知の接続プロパティの拒否") {
-        test("綴り違いのキーはキー名を示して拒否する") {
+    context("rejecting unknown connection properties") {
+        test("rejects a misspelled key and names it") {
             val properties = credentials().apply { setProperty("baseURL", "http://localhost:8080") }
             val ex = shouldThrow<D1UrlException> { D1Url.parse(URL, properties) }
             ex.message!! shouldContain "baseURL"
         }
 
-        test("複数の未知キーはすべて報告する") {
+        test("reports all unknown keys") {
             val properties = credentials().apply {
                 setProperty("retries", "5")
                 setProperty("timeout", "10")
@@ -208,7 +208,7 @@ class D1UrlTest : FunSpec({
             ex.message!! shouldContain "timeout"
         }
 
-        test("値が文字列でないプロパティは黙って無視せず拒否する") {
+        test("rejects a non-string property value instead of ignoring it") {
             val properties = credentials().apply { put("baseUrl", 42) }
             val ex = shouldThrow<D1UrlException> { D1Url.parse(URL, properties) }
             ex.message!! shouldContain "baseUrl"

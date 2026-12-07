@@ -14,7 +14,7 @@ import java.sql.ResultSetMetaData
 import java.sql.SQLFeatureNotSupportedException
 import java.sql.Statement
 
-/** JDK が定義した挙動をそのまま使うため、未実装として拒否しないメソッド。 */
+/** Methods not rejected as unimplemented because the JDK-defined behavior is used as is. */
 private val KEEP_DEFAULT = setOf(
     "beginRequest",
     "endRequest",
@@ -24,7 +24,7 @@ private val KEEP_DEFAULT = setOf(
     "enquoteNCharLiteral",
 )
 
-/** 引数の値は使われない（必ず例外になる）ので、型ごとのゼロ値を渡す。 */
+/** Argument values are unused (it always throws), so pass the zero value of each type. */
 private fun zeroValue(type: Class<*>): Any? = when (type) {
     Int::class.javaPrimitiveType -> 0
     Long::class.javaPrimitiveType -> 0L
@@ -53,7 +53,7 @@ private fun checkAllMethodsRejected(target: Any, iface: Class<*>) {
         withClue(iface.simpleName + "." + method.name) {
             val thrown = invoke(target, method)
 
-            // null を返して素通りしていないこと、種別が 0A000 であること。
+            // It did not slip through by returning null, and the kind is 0A000.
             thrown shouldNotBe null
             thrown!!::class.java shouldBe SQLFeatureNotSupportedException::class.java
             (thrown as SQLFeatureNotSupportedException).sqlState shouldBe "0A000"
@@ -64,7 +64,7 @@ private fun checkAllMethodsRejected(target: Any, iface: Class<*>) {
 
 class UnsupportedTest : FunSpec({
 
-    context("全メソッドが未実装として拒否される") {
+    context("every method is rejected as unimplemented") {
         test("Connection") { checkAllMethodsRejected(UnsupportedConnection, Connection::class.java) }
         test("Statement") { checkAllMethodsRejected(UnsupportedStatement, Statement::class.java) }
         test("ResultSet") { checkAllMethodsRejected(UnsupportedResultSet, ResultSet::class.java) }
@@ -73,8 +73,8 @@ class UnsupportedTest : FunSpec({
         }
     }
 
-    context("代表的な未サポート機能") {
-        test("スクロール可能な結果集合の生成は 0A000") {
+    context("representative unsupported features") {
+        test("creating a scrollable result set gives 0A000") {
             val ex = shouldThrow<SQLFeatureNotSupportedException> {
                 UnsupportedConnection.createStatement(
                     ResultSet.TYPE_SCROLL_INSENSITIVE,
@@ -86,12 +86,12 @@ class UnsupportedTest : FunSpec({
             ex.message!! shouldContain "createStatement"
         }
 
-        test("DatabaseMetaData は change C までは 0A000") {
+        test("DatabaseMetaData gives 0A000 until change C") {
             val ex = shouldThrow<SQLFeatureNotSupportedException> { UnsupportedConnection.metaData }
             ex.message!! shouldContain "getMetaData"
         }
 
-        test("PreparedStatement の生成は change C までは 0A000") {
+        test("creating a PreparedStatement gives 0A000 until change C") {
             val ex = shouldThrow<SQLFeatureNotSupportedException> {
                 UnsupportedConnection.prepareStatement("SELECT 1")
             }
@@ -99,13 +99,13 @@ class UnsupportedTest : FunSpec({
         }
     }
 
-    context("JDK の default 実装を残したメソッド") {
-        test("beginRequest / endRequest は no-op のヒントなので例外にしない") {
+    context("methods that keep the JDK default implementation") {
+        test("beginRequest / endRequest are no-op hints and do not throw") {
             UnsupportedConnection.beginRequest()
             UnsupportedConnection.endRequest()
         }
 
-        test("識別子のクォートは JDK の実装をそのまま使う") {
+        test("identifier quoting uses the JDK implementation") {
             UnsupportedStatement.enquoteLiteral("it's") shouldBe "'it''s'"
             UnsupportedStatement.isSimpleIdentifier("abc") shouldBe true
         }

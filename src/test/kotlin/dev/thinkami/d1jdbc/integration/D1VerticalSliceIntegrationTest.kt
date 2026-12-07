@@ -6,10 +6,10 @@ import io.kotest.matchers.shouldBe
 import java.sql.Connection
 
 /**
- * 実 D1（`d1-jdbc-driver-test`）に対する縦一本の確認。
+ * End-to-end vertical check against a real D1 (`d1-jdbc-driver-test`).
  *
- * change B の完了ゲート（PLAN.md §3）そのもの: JDBC API 経由で実 D1 への SELECT が通ること。
- * テーブルは `it_` 接頭辞 + 実行ごとの一意な接尾辞で作り、afterSpec で必ず落とす。
+ * This is the change B completion gate (PLAN.md §3): SELECT on a real D1 works through the JDBC API.
+ * Tables use the `it_` prefix plus a unique per-run suffix and are always dropped in afterSpec.
  */
 @EnabledIf(RequiresD1::class)
 class D1VerticalSliceIntegrationTest : FunSpec({
@@ -22,18 +22,18 @@ class D1VerticalSliceIntegrationTest : FunSpec({
     }
 
     afterSpec {
-        // 消し残しても次回を妨げないが、使い捨て DB を汚さないよう必ず試みる。
+        // A leftover would not block the next run, but always try, to keep the disposable DB clean.
         runCatching {
             connection.createStatement().use { it.executeUpdate("DROP TABLE IF EXISTS $table") }
         }
         connection.close()
     }
 
-    test("接続が有効である") {
+    test("the connection is valid") {
         connection.isValid(10) shouldBe true
     }
 
-    test("SELECT 1 が通る") {
+    test("SELECT 1 works") {
         connection.createStatement().use { statement ->
             val rs = statement.executeQuery("SELECT 1 AS one")
 
@@ -43,7 +43,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
         }
     }
 
-    test("テーブルを作って値を書き、型どおりに読み戻せる") {
+    test("creates a table, writes values, and reads them back with their types") {
         connection.createStatement().use { statement ->
             statement.executeUpdate(
                 "CREATE TABLE $table (id INTEGER PRIMARY KEY, label TEXT, score REAL, note TEXT)",
@@ -51,7 +51,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
 
             val inserted = statement.executeUpdate(
                 "INSERT INTO $table (id, label, score, note) VALUES " +
-                    "(1, '日本語のラベル', 1.5, NULL), " +
+                    "(1, 'Étiquette – €', 1.5, NULL), " +
                     "(2, 'ascii', -2.25, 'note')",
             )
             inserted shouldBe 2
@@ -60,7 +60,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
 
             rs.next() shouldBe true
             rs.getInt("id") shouldBe 1
-            rs.getString("label") shouldBe "日本語のラベル"
+            rs.getString("label") shouldBe "Étiquette – €"
             rs.getDouble("score") shouldBe 1.5
             rs.getString("note") shouldBe null
             rs.wasNull() shouldBe true
@@ -76,7 +76,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
         }
     }
 
-    test("結果集合メタデータが列名を返す") {
+    test("result set metadata returns column names") {
         connection.createStatement().use { statement ->
             val rs = statement.executeQuery("SELECT id, label FROM $table ORDER BY id")
             rs.next() shouldBe true
@@ -88,7 +88,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
         }
     }
 
-    test("UPDATE の変更行数と DELETE が反映される") {
+    test("UPDATE changed row count and DELETE are reflected") {
         connection.createStatement().use { statement ->
             statement.executeUpdate("UPDATE $table SET label = 'updated' WHERE id = 2") shouldBe 1
             statement.executeUpdate("DELETE FROM $table WHERE id = 2") shouldBe 1
@@ -99,7 +99,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
         }
     }
 
-    test("execute は SELECT と更新文を区別する") {
+    test("execute distinguishes SELECT from updates") {
         connection.createStatement().use { statement ->
             statement.execute("SELECT id FROM $table") shouldBe true
             statement.updateCount shouldBe -1
@@ -109,7 +109,7 @@ class D1VerticalSliceIntegrationTest : FunSpec({
         }
     }
 
-    test("テーブルを落とせる") {
+    test("the table can be dropped") {
         connection.createStatement().use { statement ->
             statement.executeUpdate("DROP TABLE $table")
 

@@ -1,11 +1,11 @@
 package dev.thinkami.d1jdbc.internal
 
 /**
- * SQL 中の JDBC プレースホルダ（`?`）を数える。
+ * Counts JDBC placeholders (`?`) in SQL.
  *
- * 文字列リテラル・引用符付き識別子・コメントの中の `?` はプレースホルダではないため数えない。
- * 数え違えると「未設定パラメータの検出」と「範囲外番号の拒否」が両方とも狂うので、
- * 判定は SQL の字句どおりに行う。
+ * A `?` inside a string literal, quoted identifier, or comment is not a placeholder.
+ * Miscounting breaks both unset parameter detection and out-of-range index rejection,
+ * so the check follows SQL lexing.
  */
 internal object SqlPlaceholders {
 
@@ -40,7 +40,7 @@ internal object SqlPlaceholders {
             val c = sql[index]
             index++
             if (c != close) continue
-            // 同じ記号で囲む場合、記号の 2 連続はエスケープ（`it''s` 等）。
+            // When quoted with the same character, a doubled character is an escape (`it''s`).
             if (open == close && index < sql.length && sql[index] == close) {
                 index++
                 continue

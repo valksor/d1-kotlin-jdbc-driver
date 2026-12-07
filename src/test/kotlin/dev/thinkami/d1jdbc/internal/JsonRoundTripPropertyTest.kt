@@ -18,10 +18,10 @@ import io.kotest.property.arbitrary.of
 import io.kotest.property.arbitrary.string
 import io.kotest.property.checkAll
 
-/** JSON で表現できない NaN / Infinity は除外する。 */
+/** Excludes NaN / Infinity, which JSON cannot represent. */
 private val jsonDoubles: Arb<Double> = Arb.double().map { if (it.isFinite()) it else 0.0 }
 
-/** エスケープ・サロゲート・非 ASCII を確実に踏むジェネレータ。 */
+/** Generator that reliably hits escapes, surrogates, and non-ASCII. */
 private val trickyStrings: Arb<String> = Arb.choice(
     Arb.string(0..12),
     Arb.list(
@@ -37,7 +37,7 @@ private val trickyStrings: Arb<String> = Arb.choice(
             0.toChar().toString(),
             1.toChar().toString(),
             0x1F.toChar().toString(),
-            "太郎",
+            "Zoë",
             EMOJI_GRINNING,
             0xD83D.toChar().toString(),
             0xDE00.toChar().toString(),
@@ -70,43 +70,43 @@ private fun jsonValues(depth: Int): Arb<JsonValue> =
         )
     }
 
-/** ネストを浅い層で打ち切る（生成コスト対策）。構造の深さ自体は事例テストで担保する。 */
+/** Cuts off nesting at a shallow level (generation cost). Depth itself is covered by example tests. */
 private val arbitraryJson: Arb<JsonValue> = jsonValues(depth = 3)
 
 @OptIn(ExperimentalKotest::class)
 class JsonRoundTripPropertyTest : FunSpec({
 
-    test("書き出し → パース で元の値に戻る") {
+    test("write then parse restores the original value") {
         checkAll(PropTestConfig(iterations = 500), arbitraryJson) { value ->
             Json.parse(Json.write(value)) shouldBe value
         }
     }
 
-    test("Long は精度を失わない") {
+    test("Long keeps precision") {
         checkAll(Arb.long()) { n ->
             Json.parse(Json.write(JsonLong(n))) shouldBe JsonLong(n)
         }
     }
 
-    test("有限の Double は精度を失わない") {
+    test("finite Double keeps precision") {
         checkAll(jsonDoubles) { d ->
             Json.parse(Json.write(JsonDouble(d))) shouldBe JsonDouble(d)
         }
     }
 
-    test("文字列は書き出し → パース で不変") {
+    test("strings are unchanged by write then parse") {
         checkAll(trickyStrings) { s ->
             Json.parse(Json.write(JsonString(s))) shouldBe JsonString(s)
         }
     }
 
-    test("書き出した JSON テキストに生の制御文字は現れない") {
+    test("written JSON text contains no raw control characters") {
         checkAll(arbitraryJson) { value ->
             Json.write(value).none { it.code < 0x20 } shouldBe true
         }
     }
 
-    test("パース → 書き出し → パース は安定している") {
+    test("parse then write then parse is stable") {
         checkAll(PropTestConfig(iterations = 300), arbitraryJson) { value ->
             val once = Json.parse(Json.write(value))
             Json.parse(Json.write(once)) shouldBe once

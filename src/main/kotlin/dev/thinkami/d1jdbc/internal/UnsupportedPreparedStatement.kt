@@ -5,19 +5,19 @@ import dev.thinkami.d1jdbc.D1Statement
 import java.sql.PreparedStatement
 
 /*
- * 準備済み文のうち、本ドライバーが実装しないメソッドを一括で拒否する土台。
+ * Base that rejects all the prepared statement methods this driver does not implement.
  *
- * 他の JDBC インターフェースは `by` 委譲で Unsupported オブジェクトへ委ねているが、
- * PreparedStatement は Statement を継承しており、実行と後始末の流れを
- * [D1Statement] と共有したい。両方を `by` 委譲で満たすと Statement 側の実装が
- * 二重になるため、ここだけは「D1Statement を継承し、PreparedStatement 固有の
- * メソッドだけを拒否する抽象クラス」という形にしている。
+ * Other JDBC interfaces delegate to Unsupported objects with `by`, but PreparedStatement extends
+ * Statement and should share execution and cleanup with [D1Statement]. Satisfying both with `by`
+ * delegation would duplicate the Statement implementation, so here only it is an abstract class
+ * that extends D1Statement and rejects just the
+ * PreparedStatement-specific methods.
  *
- * 戻り値が無いメソッドにも Unit を明示するのは、`= throw` の推論結果（Nothing）のままだと
- * サポートするメソッドを override できなくなるため。
+ * Unit is declared even on methods without a return value, because the type inferred from
+ * `= throw` (Nothing) would make it impossible to override supported methods.
  *
- * 中身は機械的な定型なので引数名は p0, p1, ... とし、意味のある名前は
- * サポートするメソッドを override する [dev.thinkami.d1jdbc.D1PreparedStatement] 側で与える。
+ * The contents are mechanical boilerplate, so parameters are p0, p1, ...; meaningful names are
+ * given by [dev.thinkami.d1jdbc.D1PreparedStatement], which overrides the supported methods.
  */
 abstract class UnsupportedPreparedStatement internal constructor(
     connection: D1Connection,

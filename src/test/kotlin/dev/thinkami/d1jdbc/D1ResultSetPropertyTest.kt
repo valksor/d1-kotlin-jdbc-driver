@@ -22,7 +22,7 @@ import io.kotest.property.checkAll
 import java.sql.SQLException
 import java.sql.SQLFeatureNotSupportedException
 
-/** 1 列 1 行の結果集合を直接組み立てる（HTTP を介さず変換だけを見る）。 */
+/** Builds a one-column, one-row result set directly (tests conversion only, without HTTP). */
 private fun resultSetOf(value: JsonValue): D1ResultSet =
     D1ResultSet(null, listOf(mapOf("v" to value))).also { it.next() shouldBe true }
 
@@ -30,14 +30,14 @@ private val longs: Arb<JsonLong> = Arb.long().map { JsonLong(it) }
 private val doubles: Arb<JsonDouble> = Arb.double().filter { it.isFinite() }.map { JsonDouble(it) }
 private val booleans: Arb<JsonBoolean> = Arb.boolean().map { JsonBoolean(it) }
 
-/** 数値として解釈できない文字列。 */
+/** Strings that cannot be read as numbers. */
 private val nonNumericStrings: Arb<JsonString> = Arb.string(1..12)
     .filter { it.toDoubleOrNull() == null && it.toLongOrNull() == null }
     .map { JsonString(it) }
 
 class D1ResultSetPropertyTest : FunSpec({
 
-    test("整数は long / double / string として例外なく取り出せる") {
+    test("integers can be read as long / double / string without exceptions") {
         checkAll(longs) { value ->
             val rs = resultSetOf(value)
 
@@ -49,7 +49,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("int の範囲に収まる整数だけが getInt で取れる") {
+    test("only integers within int range can be read with getInt") {
         checkAll(longs) { value ->
             val rs = resultSetOf(value)
 
@@ -61,7 +61,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("実数は double でそのまま、long では切り捨てて取れる") {
+    test("reals are read as is with double and truncated with long") {
         checkAll(doubles) { value ->
             val rs = resultSetOf(value)
 
@@ -71,7 +71,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("真偽値は boolean / string / object で一貫している") {
+    test("booleans are consistent across boolean / string / object") {
         checkAll(booleans) { value ->
             val rs = resultSetOf(value)
 
@@ -81,7 +81,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("任意の文字列は string としてそのまま取れる") {
+    test("any string can be read back unchanged as string") {
         checkAll(Arb.string(0..30)) { text ->
             val rs = resultSetOf(JsonString(text))
 
@@ -91,7 +91,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("数値でない文字列を数値として取ると必ず例外") {
+    test("reading a non-numeric string as a number always throws") {
         checkAll(nonNumericStrings) { value ->
             val rs = resultSetOf(value)
 
@@ -100,7 +100,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("数値として書かれた文字列は数値としても取れる") {
+    test("a string written as a number can also be read as a number") {
         checkAll(Arb.long()) { number ->
             val rs = resultSetOf(JsonString(number.toString()))
 
@@ -109,7 +109,7 @@ class D1ResultSetPropertyTest : FunSpec({
         }
     }
 
-    test("NULL はどの取得でもゼロ値になり wasNull が true") {
+    test("NULL gives the zero value from every getter and wasNull is true") {
         val rs = resultSetOf(JsonNull)
 
         rs.getString("v") shouldBe null
@@ -122,7 +122,7 @@ class D1ResultSetPropertyTest : FunSpec({
         rs.wasNull() shouldBe true
     }
 
-    test("配列・オブジェクトはどの取得でも 0A000") {
+    test("arrays and objects give 0A000 from every getter") {
         val values = listOf<JsonValue>(
             JsonArray(listOf(JsonLong(1), JsonLong(2))),
             JsonArray(emptyList()),

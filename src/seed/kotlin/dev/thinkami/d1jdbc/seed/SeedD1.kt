@@ -6,15 +6,15 @@ import java.sql.DriverManager
 import java.util.Properties
 
 /**
- * DataGrip 目視確認用のシードデータを実 D1 へ投入する（`./gradlew seedD1`）。
+ * Loads seed data for visual checks in DataGrip into a real D1 (`./gradlew seedD1`).
  *
- * 投入は本ドライバー自身の JDBC 経路で行う。配布物に混ぜないよう、本体ともテストとも
- * 別のソースセットに置いている。接続情報は環境変数からのみ読み、値は表示しない。
+ * Loading goes through this driver's own JDBC path. It lives in a source set separate from main
+ * and test so it stays out of the distribution. Credentials come only from environment variables and are never printed.
  */
 fun main(args: Array<String>) {
     val sqlFile = File(args.firstOrNull() ?: "seed.sql")
     if (!sqlFile.isFile) {
-        System.err.println("シードスクリプトが見つかりません: " + sqlFile.path)
+        System.err.println("Seed script not found: " + sqlFile.path)
         kotlin.system.exitProcess(1)
     }
 
@@ -23,14 +23,14 @@ fun main(args: Array<String>) {
     val databaseId = env("CLOUDFLARE_D1_DATABASE_ID")
     if (accountId == null || apiToken == null || databaseId == null) {
         println(
-            "接続情報の環境変数（CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN / " +
-                "CLOUDFLARE_D1_DATABASE_ID）が揃っていないため、シード投入をスキップします。",
+            "Skipping seed load because the connection environment variables (CLOUDFLARE_ACCOUNT_ID / " +
+                "CLOUDFLARE_API_TOKEN / CLOUDFLARE_D1_DATABASE_ID) are not all set.",
         )
         return
     }
 
     val statements = splitStatements(sqlFile.readText())
-    println("シード投入: " + sqlFile.name + " / " + statements.size + " 文")
+    println("Loading seed: " + sqlFile.name + " / statements: " + statements.size)
 
     connect(databaseId, accountId, apiToken).use { connection ->
         connection.createStatement().use { statement ->
@@ -38,16 +38,16 @@ fun main(args: Array<String>) {
                 try {
                     statement.execute(sql)
                 } catch (e: java.sql.SQLException) {
-                    // どの文で落ちたかを示す。値そのものは長くなるため先頭だけを出す。
+                    // Show which statement failed, printing only its start because the full text is long.
                     System.err.println(
-                        "" + (index + 1) + " 文目で失敗しました: " + summarize(sql) + "\n  " + e.message,
+                        "Statement " + (index + 1) + " failed: " + summarize(sql) + "\n  " + e.message,
                     )
                     throw e
                 }
             }
         }
     }
-    println("シード投入が完了しました。")
+    println("Seed load complete.")
 }
 
 private fun connect(databaseId: String, accountId: String, apiToken: String): Connection {
@@ -55,7 +55,7 @@ private fun connect(databaseId: String, accountId: String, apiToken: String): Co
         setProperty("user", accountId)
         setProperty("password", apiToken)
     }
-    // ServiceLoader 登録済みなので明示的なクラスロードは要らない（PLAN.md §5）。
+    // Registered through ServiceLoader, so no explicit class loading is needed (PLAN.md §5).
     return DriverManager.getConnection("jdbc:cloudflare:d1://" + databaseId, properties)
 }
 
@@ -69,10 +69,10 @@ private fun summarize(sql: String): String {
 private const val SUMMARY_LENGTH = 60
 
 /**
- * SQL スクリプトを文へ分割する。
+ * Splits an SQL script into statements.
  *
- * 文字列リテラルとコメントの中のセミコロンで切らないよう、素朴な字句解析で走査する。
- * シードデータには改行やアポストロフィを含む文字列が入るため、単純な split では壊れる。
+ * A simple lexical scan avoids cutting at semicolons inside string literals and comments.
+ * Seed data contains strings with newlines and apostrophes, which a plain split would break.
  */
 internal fun splitStatements(script: String): List<String> {
     val statements = mutableListOf<String>()
@@ -121,7 +121,7 @@ private fun skipDelimited(script: String, start: Int, quote: Char): Int {
         val c = script[index]
         index++
         if (c != quote) continue
-        // 引用符の 2 連続はエスケープ（`it''s`）。
+        // A doubled quote is an escape (`it''s`).
         if (index < script.length && script[index] == quote) {
             index++
             continue

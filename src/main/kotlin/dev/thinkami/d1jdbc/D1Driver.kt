@@ -12,20 +12,20 @@ import java.util.Properties
 import java.util.logging.Logger
 
 /**
- * Cloudflare D1 向け JDBC ドライバーの入口。
+ * Entry point of the JDBC driver for Cloudflare D1.
  *
- * 発見は `META-INF/services/java.sql.Driver` による ServiceLoader、登録は静的初期化子からの
- * [DriverManager.registerDriver] で行う。この 2 つは同じ機構の両輪で、どちらが欠けても
- * `DriverManager` からは見つからない（詳細は companion object の注釈）。
- * ServiceLoader が引数なしで生成するため、公開のデフォルトコンストラクタを保つ。
+ * Discovery uses ServiceLoader via `META-INF/services/java.sql.Driver`; registration calls
+ * [DriverManager.registerDriver] from the static initializer. The two are halves of one mechanism:
+ * without either, `DriverManager` cannot find the driver (see the note in the companion object).
+ * ServiceLoader instantiates without arguments, so keep the public default constructor.
  */
 class D1Driver : Driver {
 
     override fun acceptsURL(url: String?): Boolean = D1Url.accepts(url)
 
     /**
-     * 自分宛でない URL には例外を投げず null を返す（JDBC の契約）。
-     * 自分宛なら形式を検証し、誤りは SQLException で理由を伝える。
+     * Returns null, without throwing, for URLs meant for another driver (JDBC contract).
+     * For its own URLs it validates the format and explains errors with SQLException.
      */
     override fun connect(url: String?, info: Properties?): Connection? {
         if (!D1Url.accepts(url)) return null
@@ -36,7 +36,7 @@ class D1Driver : Driver {
             throw D1Exceptions.of(e)
         }
 
-        // ここではネットワークに触れない。疎通は isValid とクエリ実行で確かめる。
+        // No network access here. isValid and query execution check reachability.
         return D1Connection(
             settings,
             D1HttpClient(
@@ -52,23 +52,23 @@ class D1Driver : Driver {
 
     override fun getMinorVersion(): Int = MINOR_VERSION
 
-    /** JDBC 4.3 の完全準拠試験は通していないため false（JDBC が求める自己申告）。 */
+    /** false because the full JDBC 4.3 compliance tests have not been run (self-report required by JDBC). */
     override fun jdbcCompliant(): Boolean = false
 
     override fun getParentLogger(): Logger = throw D1Exceptions.unsupported("java.sql.Driver", "getParentLogger")
 
     /**
-     * IDE の接続設定画面が「何を指定できるか」を知るための申告。
-     * トークンは既定値を持たせない（画面やログに残さないため）。
+     * Tells the IDE connection dialog what can be specified.
+     * The token has no default value, so it does not remain in the UI or logs.
      */
     override fun getPropertyInfo(url: String?, info: Properties?): Array<DriverPropertyInfo> {
         val given = info ?: Properties()
         return arrayOf(
-            property("user", given, "Cloudflare の account_id", required = true),
-            property("password", given, "Cloudflare API トークン", required = true, secret = true),
-            property("accountId", given, "account_id（user と等価。両方指定するなら同じ値にする）"),
-            property("apiToken", given, "API トークン（password と等価。両方指定するなら同じ値にする）", secret = true),
-            property("baseUrl", given, "接続先ベース URL（既定: " + D1HttpClient.DEFAULT_BASE_URL + "）"),
+            property("user", given, "Cloudflare account_id", required = true),
+            property("password", given, "Cloudflare API token", required = true, secret = true),
+            property("accountId", given, "account_id (same as user; if both are given they must match)"),
+            property("apiToken", given, "API token (same as password; if both are given they must match)", secret = true),
+            property("baseUrl", given, "Base URL to connect to (default: " + D1HttpClient.DEFAULT_BASE_URL + ")"),
         )
     }
 
@@ -86,20 +86,20 @@ class D1Driver : Driver {
 
     internal companion object {
 
-        // ドライバー名・バージョンは DatabaseMetaData の自己申告と同じ値でなければ
-        // ならないため、両者がここを参照する（change C design.md D6）。
-        // リリースまでは 0.0.x 系を検証ビルドごとに増やす（PLAN.md §1 バージョン運用）。
-        // 0.1.0 への引き上げはユーザーのリリース判断があったときだけ行う。
+        // The driver name and version must equal what DatabaseMetaData reports,
+        // so both refer to these (change C design.md D6).
+        // Until release, bump within 0.0.x for each verification build (PLAN.md §1, versioning).
+        // Raise to 0.1.0 only when the user decides to release.
         const val MAJOR_VERSION = 0
         const val MINOR_VERSION = 0
         const val PATCH_VERSION = 3
         const val VERSION = "" + MAJOR_VERSION + "." + MINOR_VERSION + "." + PATCH_VERSION
 
         init {
-            // ServiceLoader はこのクラスを「読み込んで生成する」だけで、DriverManager への登録は
-            // 行わない（JDK の DriverManager.ensureDriversInitialized を参照）。登録はここで行う。
-            // 利用者側の Class.forName が不要になるのが ServiceLoader 併用の意味であり、
-            // この初期化子はハックではなく JDBC 4.0 以降の登録機構の片翼にあたる。
+            // ServiceLoader only loads and instantiates this class; it does not register it with
+            // DriverManager (see DriverManager.ensureDriversInitialized in the JDK). Registration happens here.
+            // The point of using ServiceLoader too is that users need no Class.forName,
+            // and this initializer is not a hack but one half of the JDBC 4.0+ registration mechanism.
             DriverManager.registerDriver(D1Driver())
         }
     }

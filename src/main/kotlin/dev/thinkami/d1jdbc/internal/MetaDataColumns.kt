@@ -1,11 +1,11 @@
 package dev.thinkami.d1jdbc.internal
 
 /**
- * [java.sql.DatabaseMetaData] の各列挙が返すべき列の並び。
+ * The column layout each [java.sql.DatabaseMetaData] listing must return.
  *
- * 行が 1 件も無い場合でも列構成は JDBC の規定どおりでなければならない。IDE は列名で
- * 値を読むため、名前と順序を間違えると「空の結果」ではなく「壊れた結果」になる。
- * 定義を 1 か所に置き、実装側は行の組み立てだけに集中できるようにする。
+ * Even with no rows, the columns must follow the JDBC specification. IDEs read values by column
+ * name, so a wrong name or order yields a broken result rather than an empty one.
+ * Defining them in one place lets the implementation focus on building rows.
  */
 internal object MetaDataColumns {
 
@@ -32,7 +32,7 @@ internal object MetaDataColumns {
         "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ", "PK_NAME",
     )
 
-    /** getImportedKeys / getExportedKeys / getCrossReference が共有する並び。 */
+    /** Layout shared by getImportedKeys / getExportedKeys / getCrossReference. */
     val CROSS_REFERENCE = listOf(
         "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME",
         "FKTABLE_CAT", "FKTABLE_SCHEM", "FKTABLE_NAME", "FKCOLUMN_NAME",
@@ -93,7 +93,7 @@ internal object MetaDataColumns {
         "IS_GRANTABLE",
     )
 
-    /** getBestRowIdentifier と getVersionColumns が共有する並び。 */
+    /** Layout shared by getBestRowIdentifier and getVersionColumns. */
     val BEST_ROW_IDENTIFIER = listOf(
         "SCOPE", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE", "BUFFER_LENGTH",
         "DECIMAL_DIGITS", "PSEUDO_COLUMN",

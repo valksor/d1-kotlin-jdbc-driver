@@ -9,12 +9,12 @@ import io.kotest.matchers.shouldBe
 import java.sql.SQLException
 
 /**
- * D1 を呼ばずに組み立てる結果集合。メタデータ列挙・PRAGMA 静的応答・空結果集合の共通土台なので、
- * D1 由来の結果集合と同じ挙動（列構成・カーソル・型変換・クローズ）になることを確かめる。
+ * Result sets built without calling D1. They underlie metadata listings, static PRAGMA responses, and
+ * empty results, so check they behave like result sets from D1 (columns, cursor, conversion, close).
  */
 class D1LocalResultSetTest : FunSpec({
 
-    test("行が 0 件でも列構成を申告する") {
+    test("reports columns even with zero rows") {
         val rs = D1ResultSet.local(listOf("TABLE_CAT", "TABLE_NAME"))
 
         rs.metaData.columnCount shouldBe 2
@@ -23,7 +23,7 @@ class D1LocalResultSetTest : FunSpec({
         rs.next() shouldBe false
     }
 
-    test("列番号・列名の双方で値を取り出せる") {
+    test("values can be read by both column index and name") {
         val rs = D1ResultSet.local(
             listOf("name", "size"),
             listOf(listOf(JsonString("users"), JsonLong(3))),
@@ -35,7 +35,7 @@ class D1LocalResultSetTest : FunSpec({
         rs.getString("NAME") shouldBe "users"
     }
 
-    test("カーソルは順方向に進み、行の手前では列を取れない") {
+    test("the cursor moves forward and no column can be read before the first row") {
         val rs = D1ResultSet.local(
             listOf("a"),
             listOf(listOf(JsonLong(1)), listOf(JsonLong(2))),
@@ -47,7 +47,7 @@ class D1LocalResultSetTest : FunSpec({
         rs.next() shouldBe false
     }
 
-    test("NULL は wasNull で判別できる") {
+    test("NULL is detected with wasNull") {
         val rs = D1ResultSet.local(
             listOf("value"),
             listOf(listOf(JsonNull)),
@@ -58,7 +58,7 @@ class D1LocalResultSetTest : FunSpec({
         rs.wasNull() shouldBe true
     }
 
-    test("範囲外の列番号と未知の列名は例外") {
+    test("out-of-range column index and unknown column name throw") {
         val rs = D1ResultSet.local(listOf("a"), listOf(listOf(JsonLong(1))))
         rs.next()
 
@@ -66,7 +66,7 @@ class D1LocalResultSetTest : FunSpec({
         shouldThrow<SQLException> { rs.getInt("missing") }
     }
 
-    test("閉じた後の列アクセスは例外") {
+    test("column access after close throws") {
         val rs = D1ResultSet.local(listOf("a"), listOf(listOf(JsonLong(1))))
         rs.next()
         rs.close()
@@ -75,7 +75,7 @@ class D1LocalResultSetTest : FunSpec({
         shouldThrow<SQLException> { rs.getInt(1) }
     }
 
-    test("列数と値の数が食い違う行は組み立て時に弾く") {
+    test("a row whose value count differs from the column count is rejected on construction") {
         shouldThrow<IllegalArgumentException> {
             D1ResultSet.local(listOf("a", "b"), listOf(listOf(JsonLong(1))))
         }

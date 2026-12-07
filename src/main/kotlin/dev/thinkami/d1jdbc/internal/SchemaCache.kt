@@ -1,9 +1,9 @@
 package dev.thinkami.d1jdbc.internal
 
-/** `sqlite_master` から読んだ、利用者に見せるテーブルまたはビュー。[type] は JDBC の TABLE_TYPE。 */
+/** A user-visible table or view read from `sqlite_master`. [type] is the JDBC TABLE_TYPE. */
 internal data class TableEntry(val name: String, val type: String)
 
-/** `PRAGMA table_info` の 1 行。[ordinal] は 1 始まり、[primaryKeySeq] は 0 なら主キーでない。 */
+/** One row of `PRAGMA table_info`. [ordinal] is 1-based; [primaryKeySeq] 0 means not in the primary key. */
 internal data class ColumnEntry(
     val ordinal: Int,
     val name: String,
@@ -13,7 +13,7 @@ internal data class ColumnEntry(
     val primaryKeySeq: Int,
 )
 
-/** `PRAGMA foreign_key_list` の 1 行。[toColumn] が null なら親テーブルの主キーを指す。 */
+/** One row of `PRAGMA foreign_key_list`. A null [toColumn] means the parent's primary key. */
 internal data class ForeignKeyEntry(
     val id: Int,
     val seq: Int,
@@ -25,15 +25,15 @@ internal data class ForeignKeyEntry(
 )
 
 /**
- * 接続ごとのスキーマ情報のキャッシュ。
+ * Per-connection cache of schema information.
  *
- * IDE のイントロスペクションはテーブル 1 つにつき `PRAGMA table_info` と
- * `PRAGMA foreign_key_list` を繰り返し呼ぶ。D1 は 1 問い合わせ 1 往復の HTTP なので、
- * 素直に毎回送ると往復回数がテーブル数に比例して膨らむ。
+ * IDE introspection repeatedly calls `PRAGMA table_info` and `PRAGMA foreign_key_list` for each
+ * table. D1 costs one HTTP round trip per query, so sending every time makes the number of
+ * round trips grow with the number of tables.
  *
- * 古い情報を見せないことの方が大切なので、同じ接続で DDL を実行したら中身を全部捨てる。
- * テーブル単位で無効化しないのは、DDL の頻度が低く、取り直しても安いため
- * （change C design.md D7）。他の接続からの DDL は検知できない。
+ * Not showing stale information matters more, so DDL on the same connection discards everything.
+ * No per-table invalidation, because DDL is rare and reloading is cheap
+ * (change C design.md D7). DDL from other connections cannot be detected.
  */
 internal class SchemaCache {
 
@@ -49,7 +49,7 @@ internal class SchemaCache {
     fun foreignKeys(table: String, load: () -> List<ForeignKeyEntry>): List<ForeignKeyEntry> =
         foreignKeys.getOrPut(key(table), load)
 
-    /** スキーマを変えうる文を実行したら、覚えている内容をすべて捨てる。 */
+    /** Discards everything cached after a statement that may change the schema. */
     fun invalidateIfDdl(sql: String) {
         if (SqlClassifier.isDdl(sql)) invalidate()
     }
@@ -60,6 +60,6 @@ internal class SchemaCache {
         foreignKeys.clear()
     }
 
-    /** SQLite のテーブル名照合は大文字小文字を区別しないので、鍵も区別しない。 */
+    /** SQLite matches table names case-insensitively, so the keys do too. */
     private fun key(table: String): String = table.lowercase()
 }

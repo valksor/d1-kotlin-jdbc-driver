@@ -7,15 +7,15 @@ import io.kotest.property.arbitrary.int
 import io.kotest.property.checkAll
 
 /**
- * テスト基盤（Kotest FunSpec + kotest-property）が動くことだけを確認するスモークテスト。
- * ネットワーク・環境変数に依存しない。
+ * Smoke test that only checks the test setup (Kotest FunSpec + kotest-property) works.
+ * No network or environment variable dependency.
  */
 class TestHarnessSmokeTest : FunSpec({
-    test("FunSpec が実行される") {
+    test("FunSpec runs") {
         (1 + 1) shouldBe 2
     }
 
-    test("kotest-property が実行される") {
+    test("kotest-property runs") {
         checkAll(Arb.int()) { n ->
             (n.toLong() * 2) shouldBe (n.toLong() + n.toLong())
         }

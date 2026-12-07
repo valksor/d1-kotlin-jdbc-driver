@@ -12,19 +12,20 @@ import java.sql.SQLException
 import java.sql.Types
 
 /**
- * 結果集合の列に関する申告。
+ * Reports on the columns of a result set.
  *
- * D1 は行データしか返さず、列の宣言型を伝えない。そこで実際に返ってきた値の JSON 型から
- * 列の型を推定する。JetBrains IDE のグリッドは列ごとに型・クラス名・表示幅を尋ねてくるので、
- * ここで例外を投げると結果の表示自体が止まる。精度・スケールのような D1 から知りようが
- * ない申告は、JDBC が「不明」と定めた値を返す（change C design.md Non-Goals）。
+ * D1 returns only row data, not declared column types, so each column type is inferred from the
+ * JSON types of the values actually returned. The JetBrains IDE grid asks for the type, class name,
+ * and display width of every column, so throwing here stops results from being shown at all.
+ * For things D1 cannot tell, such as precision and scale, the values JDBC defines as "unknown"
+ * are returned (change C design.md Non-Goals).
  */
 class D1ResultSetMetaData internal constructor(
     private val columnNames: List<String>,
     private val rows: List<Map<String, JsonValue>> = emptyList(),
 ) : ResultSetMetaData by UnsupportedResultSetMetaData {
 
-    /** 列ごとに推定した JSON 型。null は「全行 NULL または行が無い」を表す。 */
+    /** Inferred JSON type per column. null means all rows are NULL or there are no rows. */
     private val inferred: List<JsonValue?> by lazy {
         columnNames.map { name ->
             rows.firstNotNullOfOrNull { row -> row[name]?.takeIf { it != JsonNull } }
@@ -35,7 +36,7 @@ class D1ResultSetMetaData internal constructor(
 
     override fun getColumnName(column: Int): String = nameOf(column)
 
-    /** D1 は別名を区別して返さないため、ラベルは列名と同じ。 */
+    /** D1 does not return aliases separately, so the label equals the column name. */
     override fun getColumnLabel(column: Int): String = nameOf(column)
 
     override fun getColumnType(column: Int): Int = when (valueOf(column)) {
@@ -43,7 +44,7 @@ class D1ResultSetMetaData internal constructor(
         is JsonDouble -> Types.DOUBLE
         is JsonBoolean -> Types.BOOLEAN
         is JsonString -> Types.VARCHAR
-        // 値から判断できない列は文字列として扱う。SQLite の値は文字列表現を必ず持つ。
+        // Columns whose values give no clue are treated as strings; every SQLite value has a text form.
         else -> Types.VARCHAR
     }
 
@@ -62,8 +63,8 @@ class D1ResultSetMetaData internal constructor(
     }
 
     /**
-     * NULL 許容は結果集合からは判断できない。制約は表の定義にあり、問い合わせの結果には
-     * 現れないため、憶測せず「不明」を返す（列定義上の NULL 許容は `DatabaseMetaData.getColumns`）。
+     * Nullability cannot be determined from a result set. Constraints live in the table definition and
+     * do not appear in query results, so return "unknown" rather than guess (`DatabaseMetaData.getColumns` has it).
      */
     override fun isNullable(column: Int): Int {
         nameOf(column)
@@ -87,7 +88,7 @@ class D1ResultSetMetaData internal constructor(
         return false
     }
 
-    /** 自動採番かどうかは結果集合からは分からない。 */
+    /** A result set cannot tell whether a column is auto-incremented. */
     override fun isAutoIncrement(column: Int): Boolean {
         nameOf(column)
         return false
@@ -103,20 +104,20 @@ class D1ResultSetMetaData internal constructor(
         return true
     }
 
-    /** 書き込みが必ず成功するとは言えない（ビューや式の列がありうる）。 */
+    /** Writes cannot be guaranteed to succeed (columns may come from views or expressions). */
     override fun isDefinitelyWritable(column: Int): Boolean {
         nameOf(column)
         return false
     }
 
-    /** グリッドの初期列幅の目安。実際に返ってきた値の最大長を使う。 */
+    /** Hint for the initial grid column width: the longest value actually returned. */
     override fun getColumnDisplaySize(column: Int): Int {
         val name = nameOf(column)
         val widest = rows.maxOfOrNull { row -> displayLength(row[name]) } ?: 0
         return maxOf(widest, name.length, MIN_DISPLAY_SIZE)
     }
 
-    /** D1 は精度・スケールを申告しないため、JDBC の「不明」である 0 を返す。 */
+    /** D1 reports no precision or scale, so return 0, JDBC's "unknown". */
     override fun getPrecision(column: Int): Int {
         nameOf(column)
         return 0
@@ -127,7 +128,7 @@ class D1ResultSetMetaData internal constructor(
         return 0
     }
 
-    /** D1 は結果の列がどの表に由来するかを返さない。カタログとスキーマの概念も無い。 */
+    /** D1 does not say which table a result column came from, and has no catalogs or schemas here. */
     override fun getTableName(column: Int): String {
         nameOf(column)
         return ""
@@ -158,14 +159,14 @@ class D1ResultSetMetaData internal constructor(
 
     private fun nameOf(column: Int): String {
         if (column < 1 || column > columnNames.size) {
-            throw SQLException("列番号 " + column + " は範囲外です（1〜" + columnNames.size + "）", "42S22")
+            throw SQLException("Column index " + column + " is out of range (1 to " + columnNames.size + ")", "42S22")
         }
         return columnNames[column - 1]
     }
 
     private companion object {
 
-        /** 空の列でもグリッドが潰れないだけの幅を確保する。 */
+        /** Enough width that the grid does not collapse an empty column. */
         const val MIN_DISPLAY_SIZE = 1
     }
 }

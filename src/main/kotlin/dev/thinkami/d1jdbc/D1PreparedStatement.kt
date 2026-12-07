@@ -13,14 +13,14 @@ import java.sql.ResultSet
 import java.sql.SQLException
 
 /**
- * プレースホルダ付き SQL を D1 のパラメータ機能で実行する準備済み文。
+ * A prepared statement that runs SQL with placeholders through D1's parameter support.
  *
- * バインド値は SQL 文字列へ埋め込まず、常に D1 API の `params` として送る。
- * 値を文字列化して連結する実装にはしない（インジェクションの余地を作らないため）。
+ * Bound values are never embedded in the SQL string; they are always sent as the D1 API `params`.
+ * Do not stringify and concatenate values, which would open the door to injection.
  *
- * D1 の API はパラメータ付きの複数文リクエストを受け付けないため、バッチは
- * 項目ごとに 1 リクエストへ分割される。結果としてバッチは原子的にならない
- * （change C design.md D4）。
+ * The D1 API rejects multi-statement requests with parameters, so a batch is split into
+ * one request per item. As a result the batch is not atomic
+ * (change C design.md D4).
  */
 class D1PreparedStatement internal constructor(
     connection: D1Connection,
@@ -28,13 +28,13 @@ class D1PreparedStatement internal constructor(
     private val returnGeneratedKeys: Boolean,
 ) : UnsupportedPreparedStatement(connection) {
 
-    /** プレースホルダの個数。バインド先の妥当性と未設定の検出はこれを基準にする。 */
+    /** Number of placeholders. Used to validate bind targets and detect unset ones. */
     private val parameterCount = SqlPlaceholders.count(sql)
 
-    /** 1 始まりのパラメータ番号に対応するバインド値。未設定は null で表す。 */
+    /** Bound values by 1-based parameter index. null means unset. */
     private val parameters = arrayOfNulls<JsonValue>(parameterCount)
 
-    /** バッチに積んだバインド値一式。積んだ順に実行する。 */
+    /** Sets of bound values added to the batch, executed in order. */
     private val batch = mutableListOf<List<JsonValue>>()
 
     override fun executeQuery(): ResultSet {
@@ -52,7 +52,7 @@ class D1PreparedStatement internal constructor(
         return getResultSet() != null
     }
 
-    // 準備済み文に SQL を渡す実行 API は JDBC が禁じている（準備時の SQL が無視されるため）。
+    // JDBC forbids execution APIs that take SQL on a prepared statement (the prepared SQL would be ignored).
     override fun executeQuery(sql: String?): ResultSet = throw sqlArgumentRejected("executeQuery")
 
     override fun executeUpdate(sql: String?): Int = throw sqlArgumentRejected("executeUpdate")
@@ -113,11 +113,11 @@ class D1PreparedStatement internal constructor(
     }
 
     /**
-     * バインド値の組ごとに 1 リクエストを送る。
+     * Sends one request per set of bound values.
      *
-     * D1 はパラメータ付きの複数文リクエストを拒否するため 1 リクエストにまとめられず、
-     * 先行する項目の効果は後続の失敗でも取り消されない。途中で失敗したときは、
-     * そこまでに成功した更新件数を [BatchUpdateException] に載せて「どこまで通ったか」を伝える。
+     * D1 rejects multi-statement requests with parameters, so they cannot be combined,
+     * and a later failure does not undo earlier items. On failure, the update counts that succeeded
+     * so far are put in [BatchUpdateException] to show how far execution got.
      */
     override fun executeBatch(): IntArray {
         requireOpen()
@@ -132,9 +132,9 @@ class D1PreparedStatement internal constructor(
                 counts.add(getUpdateCount())
             } catch (e: SQLException) {
                 throw BatchUpdateException(
-                    "バッチの " + (index + 1) + " 件目で失敗しました。" +
-                        "D1 はパラメータ付きの複数文をまとめて実行できないため、" +
-                        "ここまでの " + counts.size + " 件の効果は取り消されません: " + e.message,
+                    "Batch item " + (index + 1) + " failed. " +
+                        "D1 cannot run multiple parameterized statements together, so the number of earlier items " +
+                        "whose effects are not undone is " + counts.size + ": " + e.message,
                     e.sqlState,
                     e.errorCode,
                     counts.toIntArray(),
@@ -147,23 +147,23 @@ class D1PreparedStatement internal constructor(
 
     override fun toString(): String = "D1PreparedStatement(parameters=" + parameterCount + ")"
 
-    /** 準備時の SQL を、現在のバインド値で実行する。 */
+    /** Runs the prepared SQL with the current bound values. */
     private fun run(resultSetExpected: Boolean?) {
         requireOpen()
         perform(sql, boundParameters(), resultSetExpected, returnGeneratedKeys)
     }
 
     /**
-     * 全プレースホルダぶんのバインド値を取り出す。
-     * 1 つでも未設定なら、リクエストを送る前に拒否する（歯抜けのまま実行すると
-     * D1 側のエラーとして返り、原因が分かりにくくなるため）。
+     * Returns the bound values for all placeholders.
+     * If any is unset, refuses before sending a request (otherwise D1 would return an error
+     * whose cause is hard to see).
      */
     private fun boundParameters(): List<JsonValue> {
         val missing = parameters.indices.filter { parameters[it] == null }.map { it + 1 }
         if (missing.isNotEmpty()) {
             throw SQLException(
-                "パラメータ " + missing.joinToString(", ") + " が設定されていません（全 " +
-                    parameterCount + " 個）",
+                "Parameters not set: " + missing.joinToString(", ") + " (total: " +
+                    parameterCount + ")",
                 "07002",
             )
         }
@@ -174,14 +174,14 @@ class D1PreparedStatement internal constructor(
         requireOpen()
         if (parameterIndex < 1 || parameterIndex > parameterCount) {
             throw SQLException(
-                "パラメータ番号 " + parameterIndex + " は範囲外です（1〜" + parameterCount + "）",
+                "Parameter index " + parameterIndex + " is out of range (1 to " + parameterCount + ")",
                 "07009",
             )
         }
         parameters[parameterIndex - 1] = value ?: JsonNull
     }
 
-    /** [setObject] が受け付ける型。D1 が値として運べるものだけに絞る。 */
+    /** Types accepted by [setObject], limited to what D1 can carry as values. */
     private fun toJson(parameterIndex: Int, value: Any?): JsonValue = when (value) {
         null -> JsonNull
         is String -> JsonString(value)
@@ -193,13 +193,13 @@ class D1PreparedStatement internal constructor(
         is Float -> JsonDouble(value.toDouble())
         is Boolean -> JsonBoolean(value)
         else -> throw SQLException(
-            "パラメータ " + parameterIndex + " の型 " + value.javaClass.name + " は未対応です",
+            "Parameter " + parameterIndex + " has unsupported type " + value.javaClass.name,
             "22005",
         )
     }
 
     private fun sqlArgumentRejected(methodName: String): SQLException = SQLException(
-        "準備済み文では SQL を引数に取る " + methodName + " は使えません（準備時の SQL を実行してください）",
+        methodName + " with an SQL argument is not allowed on a prepared statement (execute the prepared SQL)",
         "07003",
     )
 }

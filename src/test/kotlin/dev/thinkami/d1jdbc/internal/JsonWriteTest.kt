@@ -7,28 +7,28 @@ import io.kotest.matchers.string.shouldNotContain
 
 class JsonWriteTest : FunSpec({
 
-    context("リクエストボディの生成") {
-        test("SQL 文字列とパラメータ配列を書き出せる") {
+    context("building request bodies") {
+        test("writes an SQL string and parameter array") {
             val body = JsonObject(
                 linkedMapOf(
                     "sql" to JsonString("SELECT * FROM t WHERE id = ? AND name = ?"),
-                    "params" to JsonArray(listOf(JsonLong(1), JsonString("太郎"), JsonNull)),
+                    "params" to JsonArray(listOf(JsonLong(1), JsonString("Zoë"), JsonNull)),
                 ),
             )
 
             val text = Json.write(body)
 
             text shouldBe
-                """{"sql":"SELECT * FROM t WHERE id = ? AND name = ?","params":[1,"太郎",null]}"""
+                """{"sql":"SELECT * FROM t WHERE id = ? AND name = ?","params":[1,"Zoë",null]}"""
             Json.parse(text) shouldBe body
         }
 
-        test("空のオブジェクト・配列") {
+        test("empty object and array") {
             Json.write(JsonObject(emptyMap())) shouldBe "{}"
             Json.write(JsonArray(emptyList())) shouldBe "[]"
         }
 
-        test("真偽値と数値") {
+        test("booleans and numbers") {
             Json.write(JsonBoolean(true)) shouldBe "true"
             Json.write(JsonBoolean(false)) shouldBe "false"
             Json.write(JsonNull) shouldBe "null"
@@ -36,20 +36,20 @@ class JsonWriteTest : FunSpec({
             Json.write(JsonDouble(3.14)) shouldBe "3.14"
         }
 
-        test("Double は書き出し後もパースで Double に戻る") {
+        test("a Double is still parsed as Double after writing") {
             Json.parse(Json.write(JsonDouble(1.0e10))) shouldBe JsonDouble(1.0e10)
             Json.parse(Json.write(JsonDouble(-0.5))) shouldBe JsonDouble(-0.5)
         }
     }
 
-    context("エスケープ") {
-        test("引用符とバックスラッシュ") {
+    context("escaping") {
+        test("quotes and backslashes") {
             val written = Json.write(JsonString("a" + QUOTE + "b" + BACKSLASH + "c"))
 
             written shouldBe jsonStringText("a" + BACKSLASH + QUOTE + "b" + BACKSLASH + BACKSLASH + "c")
         }
 
-        test("制御文字は生のまま出力されない") {
+        test("control characters are not output raw") {
             val raw = "\n" + "\t" + "\r" + BACKSPACE + FORM_FEED + 1.toChar()
 
             val written = Json.write(JsonString(raw))
@@ -62,14 +62,14 @@ class JsonWriteTest : FunSpec({
             Json.parse(written) shouldBe JsonString(raw)
         }
 
-        test("非 ASCII 文字はエスケープせずそのまま出力する") {
-            val written = Json.write(JsonString("太郎" + EMOJI_GRINNING))
+        test("non-ASCII characters are output as is without escaping") {
+            val written = Json.write(JsonString("Zoë" + EMOJI_GRINNING))
 
-            written shouldContain "太郎"
+            written shouldContain "Zoë"
             written shouldContain EMOJI_GRINNING
         }
 
-        test("対を成さないサロゲートはエスケープして保存する") {
+        test("unpaired surrogates are preserved by escaping") {
             val lone = 0xD83D.toChar().toString()
 
             val written = Json.write(JsonString(lone))

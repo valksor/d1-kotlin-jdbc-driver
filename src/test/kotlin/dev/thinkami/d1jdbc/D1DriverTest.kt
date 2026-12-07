@@ -26,27 +26,27 @@ class D1DriverTest : FunSpec({
 
     val driver = D1Driver()
 
-    context("URL の受理判定") {
-        test("自分宛の URL を受理する") {
+    context("URL acceptance") {
+        test("accepts its own URL") {
             driver.acceptsURL(URL) shouldBe true
         }
 
-        test("他ドライバー宛の URL は受理しない") {
+        test("does not accept another driver's URL") {
             driver.acceptsURL("jdbc:postgresql://localhost/db") shouldBe false
         }
 
-        test("null は受理しない") {
+        test("does not accept null") {
             driver.acceptsURL(null) shouldBe false
         }
     }
 
-    context("接続要求") {
-        test("他ドライバー宛の URL では例外を投げず null を返す") {
+    context("connection requests") {
+        test("returns null without throwing for another driver's URL") {
             driver.connect("jdbc:postgresql://localhost/db", credentials()) shouldBe null
             driver.connect(null, credentials()) shouldBe null
         }
 
-        test("自分宛だが database_id が UUID でなければ 08001") {
+        test("08001 for its own URL when database_id is not a UUID") {
             val ex = shouldThrow<SQLNonTransientConnectionException> {
                 driver.connect("jdbc:cloudflare:d1://not-a-uuid", credentials())
             }
@@ -54,12 +54,12 @@ class D1DriverTest : FunSpec({
             ex.message!! shouldContain "not-a-uuid"
         }
 
-        test("認証情報が足りなければ 08001") {
+        test("08001 when credentials are missing") {
             val ex = shouldThrow<SQLNonTransientConnectionException> { driver.connect(URL, Properties()) }
             ex.sqlState shouldBe "08001"
         }
 
-        test("未知のプロパティキーは 08001 でキー名が伝わる") {
+        test("an unknown property key gives 08001 and names the key") {
             val properties = credentials().apply { setProperty("baseURL", "http://localhost") }
 
             val ex = shouldThrow<SQLNonTransientConnectionException> { driver.connect(URL, properties) }
@@ -67,7 +67,7 @@ class D1DriverTest : FunSpec({
             ex.message!! shouldContain "baseURL"
         }
 
-        test("失敗時の例外にトークンが含まれない") {
+        test("the failure exception does not contain the token") {
             val ex = shouldThrow<SQLNonTransientConnectionException> {
                 driver.connect("jdbc:cloudflare:d1://bad", credentials())
             }
@@ -75,11 +75,11 @@ class D1DriverTest : FunSpec({
             ex.toString() shouldNotContain API_TOKEN
         }
 
-        test("properties が null でも落ちない（認証情報不足として拒否する）") {
+        test("null properties do not crash (rejected as missing credentials)") {
             shouldThrow<SQLNonTransientConnectionException> { driver.connect(URL, null) }
         }
 
-        test("形式が正しければ接続オブジェクトを返す") {
+        test("returns a connection object when the format is valid") {
             driver.connect(URL, credentials()).use { connection ->
                 connection shouldNotBe null
                 connection!!.isClosed shouldBe false
@@ -87,21 +87,21 @@ class D1DriverTest : FunSpec({
         }
     }
 
-    context("ドライバーの自己申告") {
-        test("JDBC 完全準拠ではない") {
+    context("driver self-report") {
+        test("is not fully JDBC compliant") {
             driver.jdbcCompliant() shouldBe false
         }
 
-        test("バージョンを申告する") {
+        test("reports its version") {
             driver.majorVersion shouldBe 0
             driver.minorVersion shouldBe 0
         }
 
-        test("親ロガーの取得は 0A000") {
+        test("getting the parent logger gives 0A000") {
             shouldThrow<SQLFeatureNotSupportedException> { driver.parentLogger }.sqlState shouldBe "0A000"
         }
 
-        test("接続プロパティ情報は認識するキーを申告し、トークンの既定値を持たない") {
+        test("connection property info lists recognized keys and has no default token") {
             val info = driver.getPropertyInfo(URL, credentials())
 
             info.map { it.name }.toSet() shouldBe setOf("user", "password", "accountId", "apiToken", "baseUrl")
@@ -109,18 +109,18 @@ class D1DriverTest : FunSpec({
         }
     }
 
-    context("ServiceLoader による登録") {
-        test("DriverManager が明示的なクラスロードなしに本ドライバーを返す") {
+    context("registration through ServiceLoader") {
+        test("DriverManager returns this driver without explicit class loading") {
             DriverManager.getDriver(URL).shouldBeInstanceOf<D1Driver>()
         }
 
-        test("DriverManager 経由で接続できる") {
+        test("can connect through DriverManager") {
             DriverManager.getConnection(URL, ACCOUNT_ID, API_TOKEN).use { connection ->
                 connection.isClosed shouldBe false
             }
         }
 
-        test("手で生成しても二重登録にならない") {
+        test("manual instantiation does not register twice") {
             D1Driver()
             D1Driver()
 

@@ -1,9 +1,9 @@
 package dev.thinkami.d1jdbc.internal
 
 /**
- * D1 の HTTP API が読み書きする JSON 値。
+ * JSON values read and written by the D1 HTTP API.
  *
- * 行の値を JDBC の getLong / getDouble に正しく割り当てられるよう、整数と実数を型で区別する。
+ * Integers and reals are distinct types so row values map correctly to JDBC getLong / getDouble.
  */
 sealed interface JsonValue
 
@@ -21,21 +21,21 @@ data class JsonBoolean(val value: Boolean) : JsonValue
 
 data object JsonNull : JsonValue
 
-/** JSON テキストが不正だったことを表す。[position] は入力先頭からの文字位置。 */
+/** The JSON text was invalid. [position] is the character offset from the start of the input. */
 class JsonParseException(message: String, val position: Int) : RuntimeException(message)
 
 private val FORM_FEED: Char = 12.toChar()
 
-/** 入力末尾を表す番兵。JSON テキストには現れない文字を使う。 */
+/** Sentinel for end of input, using a character that does not appear in JSON text. */
 private val END_OF_TEXT: Char = 0.toChar()
 
-/** D1 のレスポンス／リクエストボディに必要な範囲の JSON パーサ／ライタ。 */
+/** JSON parser and writer covering what D1 request and response bodies need. */
 object Json {
 
-    /** [text] 全体を 1 つの JSON 値としてパースする。不正なら [JsonParseException]。 */
+    /** Parses all of [text] as one JSON value. Throws [JsonParseException] if invalid. */
     fun parse(text: String): JsonValue = JsonReader(text).readDocument()
 
-    /** [value] を RFC 8259 準拠の JSON テキストへ変換する。 */
+    /** Converts [value] to RFC 8259 JSON text. */
     fun write(value: JsonValue): String = StringBuilder().also { appendValue(value, it) }.toString()
 
     private fun appendValue(value: JsonValue, out: StringBuilder) {
@@ -65,7 +65,7 @@ object Json {
             is JsonString -> appendString(value.value, out)
             is JsonLong -> out.append(value.value)
             is JsonDouble -> {
-                require(value.value.isFinite()) { "JSON は NaN と Infinity を表現できません" }
+                require(value.value.isFinite()) { "JSON cannot represent NaN or Infinity" }
                 out.append(value.value)
             }
 
@@ -88,7 +88,7 @@ object Json {
                 c == '\r' -> out.append("\\r")
                 c == '\t' -> out.append("\\t")
                 c.code < 0x20 -> appendUnicodeEscape(c, out)
-                // 対を成さないサロゲートは UTF-8 へ符号化できないため、エスケープして保存する。
+                // Unpaired surrogates cannot be encoded in UTF-8, so escape them to preserve them.
                 c.isHighSurrogate() -> {
                     val low = value.getOrNull(index + 1)
                     if (low != null && low.isLowSurrogate()) {
@@ -120,12 +120,12 @@ private class JsonReader(private val text: String) {
         skipWhitespace()
         val value = readValue()
         skipWhitespace()
-        if (index != text.length) fail("値の後に余分なテキストがあります")
+        if (index != text.length) fail("Extra text after the value")
         return value
     }
 
     private fun readValue(): JsonValue {
-        if (index >= text.length) fail("値がありません")
+        if (index >= text.length) fail("Missing value")
         return when (val c = text[index]) {
             '{' -> readObject()
             '[' -> readArray()
@@ -135,7 +135,7 @@ private class JsonReader(private val text: String) {
             'n' -> readKeyword("null", JsonNull)
             '-' -> readNumber()
             in '0'..'9' -> readNumber()
-            else -> fail("値の開始として不正な文字 '" + c + "' があります")
+            else -> fail("Invalid character '" + c + "' at the start of a value")
         }
     }
 
@@ -149,7 +149,7 @@ private class JsonReader(private val text: String) {
         }
         while (true) {
             skipWhitespace()
-            if (peek() != '"') fail("オブジェクトのキーは文字列でなければなりません")
+            if (peek() != '"') fail("An object key must be a string")
             val name = readString()
             skipWhitespace()
             expect(':')
@@ -163,7 +163,7 @@ private class JsonReader(private val text: String) {
                     return JsonObject(members)
                 }
 
-                else -> fail("オブジェクトに ',' か '}' が必要です")
+                else -> fail("Expected ',' or '}' in object")
             }
         }
     }
@@ -187,7 +187,7 @@ private class JsonReader(private val text: String) {
                     return JsonArray(elements)
                 }
 
-                else -> fail("配列に ',' か ']' が必要です")
+                else -> fail("Expected ',' or ']' in array")
             }
         }
     }
@@ -196,7 +196,7 @@ private class JsonReader(private val text: String) {
         expect('"')
         val builder = StringBuilder()
         while (true) {
-            if (index >= text.length) fail("文字列が閉じられていません")
+            if (index >= text.length) fail("Unterminated string")
             val c = text[index]
             when {
                 c == '"' -> {
@@ -209,7 +209,7 @@ private class JsonReader(private val text: String) {
                     builder.append(readEscape())
                 }
 
-                c.code < 0x20 -> fail("文字列中にエスケープされていない制御文字があります")
+                c.code < 0x20 -> fail("Unescaped control character in string")
                 else -> {
                     builder.append(c)
                     index++
@@ -219,7 +219,7 @@ private class JsonReader(private val text: String) {
     }
 
     private fun readEscape(): Char {
-        if (index >= text.length) fail("エスケープが途中で終わっています")
+        if (index >= text.length) fail("Unterminated escape")
         val c = text[index]
         index++
         return when (c) {
@@ -232,16 +232,16 @@ private class JsonReader(private val text: String) {
             'r' -> '\r'
             't' -> '\t'
             'u' -> readUnicodeEscape()
-            else -> fail("未知のエスケープ '" + c + "' です")
+            else -> fail("Unknown escape '" + c + "'")
         }
     }
 
     private fun readUnicodeEscape(): Char {
-        if (index + 4 > text.length) fail("u エスケープの 16 進 4 桁が足りません")
+        if (index + 4 > text.length) fail("A u escape needs 4 hex digits")
         var code = 0
         repeat(4) {
             val digit = Character.digit(text[index], 16)
-            if (digit < 0) fail("u エスケープに 16 進以外の文字があります")
+            if (digit < 0) fail("Non-hex character in u escape")
             code = code * 16 + digit
             index++
         }
@@ -249,7 +249,7 @@ private class JsonReader(private val text: String) {
     }
 
     private fun readKeyword(keyword: String, value: JsonValue): JsonValue {
-        if (!text.startsWith(keyword, index)) fail("'" + keyword + "' として解釈できません")
+        if (!text.startsWith(keyword, index)) fail("Cannot read as '" + keyword + "'")
         index += keyword.length
         return value
     }
@@ -261,21 +261,21 @@ private class JsonReader(private val text: String) {
         when (peek()) {
             '0' -> index++
             in '1'..'9' -> while (isDigit(peek())) index++
-            else -> fail("数値の整数部がありません")
+            else -> fail("Number has no integer part")
         }
 
         var fractional = false
         if (peek() == '.') {
             fractional = true
             index++
-            if (!isDigit(peek())) fail("小数点の後に数字がありません")
+            if (!isDigit(peek())) fail("No digit after the decimal point")
             while (isDigit(peek())) index++
         }
         if (peek() == 'e' || peek() == 'E') {
             fractional = true
             index++
             if (peek() == '+' || peek() == '-') index++
-            if (!isDigit(peek())) fail("指数部に数字がありません")
+            if (!isDigit(peek())) fail("No digit in the exponent")
             while (isDigit(peek())) index++
         }
 
@@ -293,7 +293,7 @@ private class JsonReader(private val text: String) {
     private fun isWhitespace(c: Char): Boolean = c == ' ' || c == '\t' || c == '\n' || c == '\r'
 
     private fun expect(expected: Char) {
-        if (peek() != expected) fail("'" + expected + "' が必要です")
+        if (peek() != expected) fail("Expected '" + expected + "'")
         index++
     }
 
@@ -305,8 +305,8 @@ private class JsonReader(private val text: String) {
         val from = maxOf(0, index - NEIGHBORHOOD)
         val to = minOf(text.length, index + NEIGHBORHOOD)
         throw JsonParseException(
-            "JSON のパースに失敗しました（位置 " + index + "）: " + reason +
-                " 近傍: " + text.substring(from, to),
+            "JSON parse failed (position " + index + "): " + reason +
+                " near: " + text.substring(from, to),
             index,
         )
     }

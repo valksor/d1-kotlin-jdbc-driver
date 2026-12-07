@@ -8,12 +8,12 @@ import io.kotest.property.arbitrary.string
 import io.kotest.property.checkAll
 
 /**
- * 識別子のクォートは SQL の構造を守る最後の砦なので、任意の名前で性質を確かめる。
- * 引用符・記号・日本語を含む名前が来ても、識別子が途中で閉じないことが要点。
+ * Identifier quoting is the last line of defense for SQL structure, so check properties on arbitrary names.
+ * The point is that identifiers never close midway, even with quotes, symbols, or non-ASCII names.
  */
 class SqliteSchemaPropertyTest : FunSpec({
 
-    test("クォートした識別子は元の名前へ復元できる") {
+    test("a quoted identifier can be restored to the original name") {
         checkAll(Arb.string(0..40)) { name ->
             val quoted = SqliteSchema.quoteIdentifier(name)
 
@@ -23,20 +23,20 @@ class SqliteSchemaPropertyTest : FunSpec({
         }
     }
 
-    test("クォートした識別子の中で引用符は必ず対を成す") {
+    test("quotes inside a quoted identifier are always paired") {
         checkAll(Arb.string(0..40)) { name ->
-            // 対を成さない引用符が 1 つでもあると、そこで識別子が閉じて後続が SQL として解釈される。
+            // A single unpaired quote would close the identifier there and let the rest be read as SQL.
             SqliteSchema.quoteIdentifier(name).count { it == '"' } % 2 shouldBe 0
         }
     }
 
-    test("クォートした文字列リテラルの中で単引用符は必ず対を成す") {
+    test("single quotes inside a quoted string literal are always paired") {
         checkAll(Arb.string(0..40)) { value ->
             SqliteSchema.quoteLiteral(value).count { it == '\'' } % 2 shouldBe 0
         }
     }
 
-    test("メタ文字を含まないパターンは自分自身にだけ一致する") {
+    test("a pattern without metacharacters matches only itself") {
         checkAll(Arb.string(1..20)) { name ->
             val plain = name.filterNot { it == '%' || it == '_' }
             if (plain.isNotEmpty()) {
@@ -46,20 +46,20 @@ class SqliteSchemaPropertyTest : FunSpec({
         }
     }
 
-    test("INT を含む宣言型は SQLite の規則どおり必ず整数アフィニティ") {
+    test("declared types containing INT always get integer affinity per SQLite rules") {
         checkAll(Arb.string(0..8), Arb.string(0..8)) { prefix, suffix ->
-            // SQLite は INT を最初に見るため、他の型名と混ざっても整数に倒れる。
+            // SQLite checks INT first, so it is integer even when mixed with other type names.
             SqliteSchema.jdbcTypeOf(prefix + "INT" + suffix) shouldBe java.sql.Types.INTEGER
         }
     }
 
-    test("宣言型の大文字小文字は判定を変えない") {
+    test("declared type case does not change the result") {
         checkAll(Arb.of("INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC", "VARCHAR(10)")) { type ->
             SqliteSchema.jdbcTypeOf(type.lowercase()) shouldBe SqliteSchema.jdbcTypeOf(type)
         }
     }
 
-    test("接頭辞パターンはその接頭辞を持つ名前に一致する") {
+    test("a prefix pattern matches names with that prefix") {
         checkAll(Arb.string(1..10), Arb.string(0..10)) { prefix, rest ->
             val plainPrefix = prefix.filterNot { it == '%' || it == '_' }
             if (plainPrefix.isNotEmpty()) {
