@@ -133,8 +133,8 @@ class D1PreparedStatement internal constructor(
             } catch (e: SQLException) {
                 throw BatchUpdateException(
                     "Batch item " + (index + 1) + " failed. " +
-                        "D1 cannot run multiple parameterized statements together, so the number of earlier items " +
-                        "whose effects are not undone is " + counts.size + ": " + e.message,
+                        "D1 cannot run multiple parameterized statements together, so the " + counts.size + " earlier " +
+                        "item(s) already applied are not undone: " + e.message,
                     e.sqlState,
                     e.errorCode,
                     counts.toIntArray(),
