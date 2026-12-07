@@ -15,12 +15,12 @@ declared in the build definition (`build.gradle.kts`) and decide whether a versi
 by whether a published Release for `v<version>` exists (an existing draft does not count).
 When the published Release already exists, the workflow MUST NOT create or change a versioned Release.
 When the tag `v<version>` exists without a published Release (for example a tag copied into a fork), the
-workflow MUST build and verify the JAR from the commit that tag points to and publish the Release on that
-existing tag, so the attached JAR always matches the tag.
+workflow MUST check that the tagged commit is contained in master (and fail otherwise), then build and
+verify the JAR from the commit that tag points to and publish the Release on that existing tag, so the attached JAR always matches the tag.
 When the Release or tag lookup fails for any reason other than "not found", the workflow MUST fail
 without creating a Release.
 Version strings with pre-release suffixes
-such as `-SNAPSHOT` are not used (the version is declared in `X.Y.Z`
+such as `-SNAPSHOT` are not used, and the workflow MUST fail when the version is not in `X.Y.Z` form (the version is declared in `X.Y.Z`
 form and matches the tag, Release name and JAR file name) (MUST).
 
 #### Scenario: Push without a version change
@@ -99,14 +99,16 @@ A draft does not create a tag, so this deletion MUST NOT involve tag cleanup
 
 ### Requirement: Protection of published releases
 
-The workflow MUST NOT retag, delete, or change the assets of a published versioned Release.
+The workflow MUST NOT retag, delete, or change the assets of a versioned Release that was already published
+before the current run. Publishing the draft that the current run created is the normal publish step and
+is not a change to a published Release.
 Immutable releases MUST stay disabled for the repository, because they would block replacing the nightly.
 When a problem is found in a published release, the only way to fix it
 is to bump the version and issue a new release.
 
 #### Scenario: Push after publishing
 
-- **WHEN** the workflow runs while a published Release for `v<version>` exists
+- **WHEN** the workflow runs while a Release for `v<version>` was already published before this run
 - **THEN** the workflow does not modify that Release, its tag or its assets
 
 ### Requirement: Workflow permission hygiene

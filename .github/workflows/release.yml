@@ -49,6 +49,11 @@ jobs:
             echo "Could not read the version" >&2
             exit 1
           fi
+          # Releases are published without a manual step, so only plain X.Y.Z versions are allowed.
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$VERSION"; then
+            echo "Version $VERSION is not in X.Y.Z form" >&2
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests and property-based tests
@@ -121,6 +126,13 @@ jobs:
           set -e
           case "$RC" in
             0)
+              # Publish an existing tag only if master contains its commit, so a tag pointing
+              # at unmerged code is never released automatically.
+              STATUS="$(gh api "repos/$REPO/compare/$TAG...${GITHUB_REF_NAME}" --jq .status)"
+              if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+                echo "Tag $TAG points to a commit that is not on ${GITHUB_REF_NAME} (compare: $STATUS)" >&2
+                exit 1
+              fi
               echo "Tag $TAG exists without a published release. Building the release from the tag."
               echo "needs_release=true" >> "$GITHUB_OUTPUT"
               echo "tag_only=true" >> "$GITHUB_OUTPUT"
@@ -163,13 +175,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: v${{ steps.version.outputs.version }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
-          gh api --paginate "repos/${{ github.repository }}/releases" \
+          gh api --paginate "repos/$REPO/releases" \
             --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
             while read -r RELEASE_ID; do
               echo "Deleting existing draft (id=$RELEASE_ID)."
-              gh api --method DELETE "repos/${{ github.repository }}/releases/$RELEASE_ID"
+              gh api --method DELETE "repos/$REPO/releases/$RELEASE_ID"
             done
 
       # A new tag targets the SHA of this push; it is created at publish time.
