@@ -63,12 +63,14 @@ distribution verification (`shadowJar`) succeeded. Before publishing,
 it verifies that there is exactly one JAR in the artifact directory, and when there are zero
 or several it MUST fail without creating a release.
 The created Release is a draft (unpublished) (MUST), has the tag name `v<version>`,
-the attached JAR and auto-generated release notes, and its target commit MUST be pinned
-to the commit SHA of the push that triggered the workflow.
+the attached JAR and auto-generated release notes. When the tag `v<version>` does not exist yet, its
+target commit MUST be pinned to the commit SHA of the push that triggered the workflow. When the tag
+already exists, the draft MUST reuse that tag unchanged and the attached JAR MUST be built from the commit
+the tag points to (see "Detecting release candidates").
 
 #### Scenario: Normal draft creation
 
-- **WHEN** an unreleased version is pushed to master and the tests and build succeed
+- **WHEN** an unreleased version without a tag is pushed to master and the tests and build succeed
 - **THEN** a draft release with tag name `v<version>` is created, one shaded JAR is attached, and the target commit points to the SHA of that push
 
 #### Scenario: Test failure
