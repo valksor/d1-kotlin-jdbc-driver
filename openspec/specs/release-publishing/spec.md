@@ -43,6 +43,8 @@ form and matches the tag, Release name and JAR file name) (MUST).
 Every push to master MUST build and verify the shaded JAR and publish it as the single prerelease
 with tag name `nightly`, replacing the previous nightly Release and moving the `nightly` tag to the SHA
 of that push. The nightly MUST be marked as a prerelease and MUST NOT be marked as the latest Release.
+Its JAR MUST be named `d1-kotlin-jdbc-driver-nightly-all.jar` (no version number), so it is not
+mistaken for a versioned release.
 No other tag is created per push. A started run MUST NOT be cancelled by a newer push, so a run is never
 stopped between deleting and recreating the nightly (a newer push may replace a run that has not started).
 

@@ -21,8 +21,9 @@ Cloudflare Workers cannot run Java, so using this driver from Workers is not a g
 
 Download `d1-kotlin-jdbc-driver-<version>-all.jar` from the
 [Releases](https://github.com/valksor/d1-kotlin-jdbc-driver/releases) page: the latest versioned
-release, or the [`nightly`](https://github.com/valksor/d1-kotlin-jdbc-driver/releases/tag/nightly)
-prerelease for a build of the current master.
+release, or `d1-kotlin-jdbc-driver-nightly-all.jar` from the
+[`nightly`](https://github.com/valksor/d1-kotlin-jdbc-driver/releases/tag/nightly) prerelease for a
+build of the current master.
 
 To build it yourself:
 

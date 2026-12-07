@@ -84,6 +84,9 @@ jobs:
           REPO: ${{ github.repository }}
           JAR: ${{ steps.jar.outputs.path }}
         run: |
+          # Version-free name so the nightly is not mistaken for a versioned release.
+          NIGHTLY_JAR="$RUNNER_TEMP/d1-kotlin-jdbc-driver-nightly-all.jar"
+          cp "$JAR" "$NIGHTLY_JAR"
           if gh release view nightly --repo "$REPO" > /dev/null 2>&1; then
             gh release delete nightly --repo "$REPO" --cleanup-tag --yes
           fi
@@ -95,7 +98,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "Nightly (${GITHUB_SHA::7})" \
               --notes "Built from $GITHUB_SHA. Not a versioned release." \
-              "$JAR"
+              "$NIGHTLY_JAR"
           }
           create_nightly || { sleep 10; create_nightly; }
 
