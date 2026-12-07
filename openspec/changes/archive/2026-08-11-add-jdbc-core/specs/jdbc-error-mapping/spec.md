@@ -1,107 +1,106 @@
 ## Purpose
 
-D1 クライアント層の失敗（API の `errors[]`、接続不能、応答解釈不能、リトライ枯渇）を
-JDBC の例外へ変換する規則 — 例外サブクラス・SQLState・ベンダーコード・原因の連鎖・
-メッセージに含めてよい情報 — と、未実装 JDBC メソッドの振る舞いを定義する。
+Defines the rules for converting failures of the D1 client layer (API `errors[]`, connection
+failure, uninterpretable response, retry exhaustion) into JDBC exceptions - exception subclass,
+SQLState, vendor code, cause chaining, and what information may be included in messages - and the
+behavior of unimplemented JDBC methods.
 
 ## ADDED Requirements
 
-### Requirement: 失敗の種類に応じた例外サブクラスと SQLState
+### Requirement: Exception subclass and SQLState by kind of failure
 
-JDBC 層は失敗の原因ごとに、以下の例外サブクラスと SQLState を用いなければならない（MUST）
-（PLAN.md §4-6）。
+The JDBC layer MUST use the following exception subclass and SQLState for each cause of failure
+(PLAN.md §4-6).
 
-| 原因 | 例外サブクラス | SQLState |
+| Cause | Exception subclass | SQLState |
 | --- | --- | --- |
-| JDBC URL・接続設定の形式不正 | `SQLNonTransientConnectionException` | `08001` |
-| 認証・認可の失敗 | `SQLInvalidAuthorizationSpecException` | `28000` |
-| SQL の構文・意味エラー | `SQLSyntaxErrorException` | `42000` |
-| リトライ枯渇・接続不能・サーバーエラー | `SQLTransientConnectionException` | `08006` |
-| 応答を D1 API の結果として解釈できない | `SQLNonTransientConnectionException` | `08000` |
-| 未実装の JDBC 機能 | `SQLFeatureNotSupportedException` | `0A000` |
+| Invalid JDBC URL or connection settings format | `SQLNonTransientConnectionException` | `08001` |
+| Authentication or authorization failure | `SQLInvalidAuthorizationSpecException` | `28000` |
+| SQL syntax or semantic error | `SQLSyntaxErrorException` | `42000` |
+| Retry exhaustion, connection failure, server error | `SQLTransientConnectionException` | `08006` |
+| Response cannot be interpreted as a D1 API result | `SQLNonTransientConnectionException` | `08000` |
+| Unimplemented JDBC feature | `SQLFeatureNotSupportedException` | `0A000` |
 
-上記のいずれにも当てはまらない失敗は、汎用の `SQLException` として投げてよい。
+A failure that fits none of the above may be thrown as a generic `SQLException`.
 
-#### Scenario: 認証失敗
+#### Scenario: Authentication failure
 
-- **WHEN** D1 が認証エラーを返す状態でクエリを実行する
-- **THEN** `SQLInvalidAuthorizationSpecException` が SQLState `28000` で投げられる
+- **WHEN** a query is executed while D1 returns an authentication error
+- **THEN** `SQLInvalidAuthorizationSpecException` is thrown with SQLState `28000`
 
-#### Scenario: SQL 構文エラー
+#### Scenario: SQL syntax error
 
-- **WHEN** D1 が SQL の構文エラーを表す `errors[]` を返す状態でクエリを実行する
-- **THEN** `SQLSyntaxErrorException` が SQLState `42000` で投げられる
+- **WHEN** a query is executed while D1 returns `errors[]` representing an SQL syntax error
+- **THEN** `SQLSyntaxErrorException` is thrown with SQLState `42000`
 
-#### Scenario: リトライ枯渇
+#### Scenario: Retry exhaustion
 
-- **WHEN** SELECT に対して D1 が 5xx を返し続け、リトライ上限に達する
-- **THEN** `SQLTransientConnectionException` が SQLState `08006` で投げられる
+- **WHEN** D1 keeps returning 5xx for a SELECT and the retry limit is reached
+- **THEN** `SQLTransientConnectionException` is thrown with SQLState `08006`
 
-#### Scenario: 接続不能
+#### Scenario: Connection failure
 
-- **WHEN** 到達できないベース URL に対してクエリを実行する
-- **THEN** `SQLTransientConnectionException` が SQLState `08006` で投げられる
+- **WHEN** a query is executed against an unreachable base URL
+- **THEN** `SQLTransientConnectionException` is thrown with SQLState `08006`
 
-#### Scenario: 解釈できない応答
+#### Scenario: Uninterpretable response
 
-- **WHEN** D1 API の応答が JSON として不正な状態でクエリを実行する
-- **THEN** `SQLNonTransientConnectionException` が SQLState `08000` で投げられ、静かに空結果として扱われない
+- **WHEN** a query is executed while the D1 API response is invalid JSON
+- **THEN** `SQLNonTransientConnectionException` is thrown with SQLState `08000`, and it is not silently treated as an empty result
 
-#### Scenario: URL 形式不正
+#### Scenario: Invalid URL format
 
-- **WHEN** database_id が UUID でない JDBC URL で接続する
-- **THEN** `SQLNonTransientConnectionException` が SQLState `08001` で投げられる
+- **WHEN** connecting with a JDBC URL whose database_id is not a UUID
+- **THEN** `SQLNonTransientConnectionException` is thrown with SQLState `08001`
 
-### Requirement: D1 のエラー情報の保持
+### Requirement: Preserving D1 error information
 
-D1 API が `errors[]` でエラーコードを返した場合、JDBC 層はそのコードを例外の
-ベンダーコードとして保持しなければならない（MUST）。また D1 が返したエラーメッセージを
-例外メッセージに含めなければならない（MUST）。D1 が複数のエラーを返した場合も、
-最初のエラーだけを黙って捨ててはならず、すべてのメッセージが利用者に届かなければ
-ならない（MUST）。内部例外を変換する場合は、元の例外を原因（cause）として
-連鎖させなければならない（MUST）。
+When the D1 API returns an error code in `errors[]`, the JDBC layer MUST keep that code as the
+vendor code of the exception. It MUST also include the error message returned by D1 in the exception
+message. When D1 returns multiple errors, none may be silently discarded by keeping only the first
+one; all messages MUST reach the user. When converting an internal exception, the original exception
+MUST be chained as the cause.
 
-#### Scenario: ベンダーコードの伝播
+#### Scenario: Propagating the vendor code
 
-- **WHEN** D1 が `errors: [{"code": 7500, "message": "..."}]` を返す状態でクエリを実行する
-- **THEN** 投げられた例外のベンダーコードは 7500 で、メッセージに D1 のメッセージが含まれる
+- **WHEN** a query is executed while D1 returns `errors: [{"code": 7500, "message": "..."}]`
+- **THEN** the vendor code of the thrown exception is 7500, and the message contains the D1 message
 
-#### Scenario: 複数エラー
+#### Scenario: Multiple errors
 
-- **WHEN** D1 が 2 件の `errors[]` を返す
-- **THEN** 例外から 2 件分のメッセージが読み取れる
+- **WHEN** D1 returns 2 `errors[]` entries
+- **THEN** both messages can be read from the exception
 
-#### Scenario: 原因の連鎖
+#### Scenario: Cause chaining
 
-- **WHEN** 接続不能により内部例外が発生する
-- **THEN** 投げられた JDBC 例外の原因（cause）に元の内部例外が設定されている
+- **WHEN** an internal exception occurs because of a connection failure
+- **THEN** the original internal exception is set as the cause of the thrown JDBC exception
 
-### Requirement: 未実装 JDBC メソッドの振る舞い
+### Requirement: Behavior of unimplemented JDBC methods
 
-本 change でサポートしない JDBC メソッドは、呼び出されたときに
-`SQLFeatureNotSupportedException`（SQLState `0A000`）を投げなければならない（MUST）。
-未実装メソッドが黙って null・0・空の結果を返してはならない（MUST NOT）。
-例外メッセージには、どの機能が未サポートかを利用者が特定できる情報を
-含めなければならない（MUST）。
+JDBC methods not supported by this change MUST throw `SQLFeatureNotSupportedException` (SQLState
+`0A000`) when called.
+Unimplemented methods MUST NOT silently return null, 0, or an empty result.
+The exception message MUST contain information that lets the user identify which feature is
+unsupported.
 
-#### Scenario: 未実装メソッドの呼び出し
+#### Scenario: Calling an unimplemented method
 
-- **WHEN** 本 change でサポートしない JDBC メソッド（例: スクロール可能な結果集合の生成）を呼ぶ
-- **THEN** `SQLFeatureNotSupportedException` が SQLState `0A000` で投げられ、メッセージから対象の機能が分かる
+- **WHEN** a JDBC method not supported by this change is called (for example, creating a scrollable result set)
+- **THEN** `SQLFeatureNotSupportedException` is thrown with SQLState `0A000`, and the message identifies the feature
 
-### Requirement: 例外メッセージのシークレット非漏洩
+### Requirement: No secret leakage in exception messages
 
-JDBC 層が生成する例外メッセージ、および接続・文・結果集合の文字列表現には、
-API トークンを含めてはならない（MUST NOT）。D1 API の応答ボディをそのまま
-例外メッセージへ転記してはならない（MUST NOT）（ボディにシークレットが
-載りうるため）。
+Exception messages generated by the JDBC layer, and the string representations of connections,
+statements, and result sets, MUST NOT contain the API token. The D1 API response body MUST NOT be
+copied as is into exception messages (because the body may carry secrets).
 
-#### Scenario: 認証失敗時のメッセージ
+#### Scenario: Message on authentication failure
 
-- **WHEN** 不正なトークンで接続し、投げられた例外のスタックトレースを文字列化する
-- **THEN** その文字列にトークン値が含まれない
+- **WHEN** connecting with an invalid token and converting the stack trace of the thrown exception to a string
+- **THEN** that string does not contain the token value
 
-#### Scenario: 接続オブジェクトの文字列化
+#### Scenario: Converting connection objects to strings
 
-- **WHEN** 接続・文・結果集合を文字列化する
-- **THEN** いずれの文字列にもトークン値が含まれない
+- **WHEN** a connection, statement, and result set are converted to strings
+- **THEN** none of the strings contains the token value

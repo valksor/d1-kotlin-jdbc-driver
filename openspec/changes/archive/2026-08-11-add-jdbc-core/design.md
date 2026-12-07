@@ -1,313 +1,328 @@
-# Change B: JDBC 縦一本 — 設計
+# Change B: One vertical JDBC slice - Design
 
 ## Context
 
-change A で `dev.thinkami.d1jdbc.internal` に JSON コーデック・`D1HttpClient`（リトライ込み）・
-SQL 分類器が揃っている（動機は proposal.md、要件は 4 つの delta spec を正とする）。
-本 change はその上に `java.sql.*` の実装を載せ、`DriverManager` から実 D1 へ
-`SELECT` が通る縦一本を作る。
+Change A completed the JSON codec, `D1HttpClient` (including retries), and the SQL classifier in
+`dev.thinkami.d1jdbc.internal` (see proposal.md for the motivation; the four delta specs are the
+source of truth for requirements).
+This change puts the `java.sql.*` implementation on top of them and builds one vertical slice in
+which a `SELECT` reaches a real D1 from `DriverManager`.
 
-本 design の中心は **§1 の JDBC URL 仕様**である。URL は公開後に後方互換の縛りが生じ、
-DataGrip 側の設定手順（change C の README）もこれに依存するため、実装が広がる前に
-ここでレビューを受ける（PLAN.md §3 change B）。§1 は PLAN.md §4 の確定事項を
-実装可能な粒度まで具体化した転記であり、PLAN.md との差分は D3・D5 に明記した。
+The core of this design is **the JDBC URL specification in §1**. Once published, the URL imposes
+backward compatibility, and the DataGrip setup procedure (README of change C) also depends on it, so
+it is reviewed here before the implementation spreads (PLAN.md §3 change B). §1 is a transcription
+of the settled items in PLAN.md §4, made concrete enough to implement; differences from PLAN.md are
+stated in D3 and D5.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- JDBC URL 仕様をレビュー可能な 1 枚の表に落とし、実装・テスト・README がすべて
-  これを参照できる状態にする
-- `internal/` 層の API をほぼそのまま使い、JDBC 層は「変換」に徹する構造にする
-- 未実装メソッドの扱いを 1 か所に集約し、change C で `override` を足すだけで
-  機能が増える形にする
-- 統合テストを「トークンがある環境でだけ動く追加レイヤー」として導入し、
-  `./gradlew test` の常時緑を壊さない
+- Reduce the JDBC URL specification to a single reviewable table that the implementation, tests, and
+  README can all refer to
+- Use the `internal/` layer API almost as is, with a structure in which the JDBC layer does nothing
+  but "conversion"
+- Concentrate the handling of unimplemented methods in one place, so that change C adds features
+  just by adding `override`s
+- Introduce integration tests as "an additional layer that runs only where a token exists", without
+  breaking the always-green `./gradlew test`
 
 **Non-Goals:**
 
-- 性能最適化（接続プール・行のストリーミング・フェッチサイズ）。D1 は 1 リクエスト =
-  全行返却であり、本 change は全行をメモリに持つ
-- JDBC 4.3 完全準拠。`jdbcCompliant()` は false を返す
-- URL クエリパラメータの実装（§9 で候補の洗い出しのみ）
+- Performance optimization (connection pooling, row streaming, fetch size). D1 returns all rows in
+  1 request, and this change keeps all rows in memory
+- Full JDBC 4.3 compliance. `jdbcCompliant()` returns false
+- Implementation of URL query parameters (§9 only enumerates the candidates)
 
 ## Decisions
 
-### 1. JDBC URL 仕様の確定形【レビュー承認済み 2026-08-11・PLAN.md §4 の転記】
+### 1. Final form of the JDBC URL specification [approved in review 2026-08-11, transcribed from PLAN.md §4]
 
-#### 1-1. 形式
+#### 1-1. Format
 
 ```
 jdbc:cloudflare:d1://<database_id>
 ```
 
-| 要素 | 内容 |
+| Element | Content |
 | --- | --- |
-| サブプロトコル | `jdbc:cloudflare:d1:`（製品名ベースの多段コロン。`jdbc:oracle:thin:` と同じ慣行）。照合は大文字小文字を区別しない |
-| ホスト部 | database_id（UUID 形式）。**必須** |
-| パス | 空、または `/` のみ許容。それ以外はエラー |
-| クエリ | **常にエラー**（本 change では 1 つも定義しない。§9 参照） |
-| ユーザー情報部（`user:pass@`） | **エラー**（トークンを URL に含めさせないため） |
-| account_id | URL には含めない |
+| Subprotocol | `jdbc:cloudflare:d1:` (multiple colon-separated parts based on the product name, the same convention as `jdbc:oracle:thin:`). Matching is case-insensitive |
+| Host part | database_id (UUID format). **Required** |
+| Path | Only empty or `/` is allowed. Anything else is an error |
+| Query | **Always an error** (this change defines none. See §9) |
+| User info part (`user:pass@`) | **Error** (so that the token is never put in the URL) |
+| account_id | Not included in the URL |
 
-作者名は URL に出さず、パッケージ名 `dev.thinkami.d1jdbc` で表現する（PLAN.md §4-1）。
+The author name does not appear in the URL; it is expressed in the package name
+`dev.thinkami.d1jdbc` (PLAN.md §4-1).
 
-#### 1-2. 接続プロパティ（認識するキーの全量）
+#### 1-2. Connection properties (all recognized keys)
 
-| キー | 意味 | 必須 | 既定値 |
+| Key | Meaning | Required | Default |
 | --- | --- | --- | --- |
-| `user` | account_id | ○（`accountId` との択一） | — |
-| `password` | API トークン | ○（`apiToken` との択一） | — |
-| `accountId` | account_id（プログラム利用向けの等価経路） | 同上 | — |
-| `apiToken` | API トークン（同上） | 同上 | — |
-| `baseUrl` | 接続先ベース URL | — | `https://api.cloudflare.com` |
+| `user` | account_id | Yes (alternative to `accountId`) | — |
+| `password` | API token | Yes (alternative to `apiToken`) | — |
+| `accountId` | account_id (equivalent path for programmatic use) | same as above | — |
+| `apiToken` | API token (same as above) | same as above | — |
+| `baseUrl` | Base URL to connect to | — | `https://api.cloudflare.com` |
 
-この 5 つ以外のキーはすべてエラー（キー名は大文字小文字を区別して照合する。
-`baseURL` はエラーになる）。
+Every key other than these 5 is an error (key names are matched case-sensitively; `baseURL` is an
+error).
 
-#### 1-3. 例外の割り当て（PLAN.md §4-6）
+#### 1-3. Exception assignment (PLAN.md §4-6)
 
-| 原因 | 例外 | SQLState |
+| Cause | Exception | SQLState |
 | --- | --- | --- |
-| URL・プロパティの形式不正 | `SQLNonTransientConnectionException` | `08001` |
-| 認証・認可の失敗 | `SQLInvalidAuthorizationSpecException` | `28000` |
-| SQL の構文・意味エラー | `SQLSyntaxErrorException` | `42000` |
-| リトライ枯渇・接続不能・サーバーエラー | `SQLTransientConnectionException` | `08006` |
-| 応答を解釈できない | `SQLNonTransientConnectionException` | `08000` |
-| 未実装機能 | `SQLFeatureNotSupportedException` | `0A000` |
+| Invalid URL or property format | `SQLNonTransientConnectionException` | `08001` |
+| Authentication or authorization failure | `SQLInvalidAuthorizationSpecException` | `28000` |
+| SQL syntax or semantic error | `SQLSyntaxErrorException` | `42000` |
+| Retry exhaustion, connection failure, server error | `SQLTransientConnectionException` | `08006` |
+| Uninterpretable response | `SQLNonTransientConnectionException` | `08000` |
+| Unimplemented feature | `SQLFeatureNotSupportedException` | `0A000` |
 
-`08000` は PLAN.md §4-6 の表にない追加分（応答解釈不能を「形式不正」とも
-「一時的失敗」とも扱えないため、接続例外クラスの汎用 SQLState を割り当てた）。
-【レビュー承認済み 2026-08-11】検討した代替は `08006` に寄せる案（利用者が無駄に
-再試行し続ける）と `08001` に寄せる案（自分の設定を疑う方向へ誤誘導する）。
+`08000` is an addition not in the PLAN.md §4-6 table (an uninterpretable response can be treated
+neither as an "invalid format" nor as a "transient failure", so the generic SQLState of the
+connection exception class was assigned).
+[approved in review 2026-08-11] The alternatives considered were folding it into `08006` (users keep
+retrying in vain) and folding it into `08001` (misleads users into suspecting their own settings).
 
-#### 1-4. トークンの扱い
+#### 1-4. Token handling
 
-- トークン種別（User API Token / Account API Token）は区別せず両対応。そのため
-  ドライバーは `/accounts/` 配下の D1 API のみを呼び、`/user/*` 系
-  （`/user/tokens/verify` 等）は一切使わない（PLAN.md §4-3。change A の
-  `d1-http-client` spec で既に要件化済み）
-- Global API Key（`X-Auth-Email` / `X-Auth-Key`）は非対応
+- Both token types (User API Token / Account API Token) are supported without distinction. The
+  driver therefore calls only the D1 API under `/accounts/` and never uses the `/user/*` family
+  (`/user/tokens/verify`, etc.) (PLAN.md §4-3. Already a requirement in the `d1-http-client` spec of
+  change A)
+- Global API Key (`X-Auth-Email` / `X-Auth-Key`) is not supported
 
-#### 1-5. 参考実装との非互換
+#### 1-5. Incompatibility with the reference implementations
 
-afkfish / isaac-mcfadyen の d1-jdbc-driver とは **URL 互換性を意図的に持たない**
-（PLAN.md §4-7）。既存 URL の移行手段は提供しない。考慮漏れではなく、
-サブプロトコルと認証情報の受け渡しを本ドライバーの方針（トークンを URL に置かない・
-DataGrip の Password 欄に一致させる）で独自に決めた結果である。
+The driver **is intentionally not URL-compatible** with the d1-jdbc-driver of afkfish /
+isaac-mcfadyen (PLAN.md §4-7). No migration path for existing URLs is provided. This is not an
+oversight; the subprotocol and the way credentials are passed were decided independently according
+to this driver's policy (no token in the URL, match DataGrip's Password field).
 
-### 2. URL のパースは自前で行う（`java.net.URI` に委ねない）
+### 2. Parse URLs by hand (do not rely on `java.net.URI`)
 
-`jdbc:cloudflare:d1://<uuid>` は `URI` から見ると scheme `jdbc` の不透明 URI であり、
-ホスト部を取り出すには接頭辞を剥がして再パースする二度手間になる。さらに
-`URI` はホスト名として許す文字が実装依存で、UUID 以外の入力に対する
-エラーメッセージが利用者に伝わりにくい。接頭辞を剥がしたあとは
-「`?`・`#` の有無 → ユーザー情報部（`@`）の有無 → `/` での分割」という単純な走査で
-十分なため、自前パーサとする。UUID の検証は `java.util.UUID.fromString` に頼らず
-（`fromString` は桁数の緩い入力も受理する）、`8-4-4-4-12` の 16 進形式を明示的に
-照合する。パーサは純粋関数（`String` + `Properties` → 接続設定 or 失敗）とし、
-ネットワークに触れないので PBT・事例テストで網羅できる。
+From the point of view of `URI`, `jdbc:cloudflare:d1://<uuid>` is an opaque URI with scheme `jdbc`,
+so extracting the host part would take the extra work of stripping the prefix and parsing again.
+In addition, which characters `URI` allows in a host name is implementation-dependent, and its error
+messages for non-UUID input are hard for users to understand. After the prefix is stripped, a simple
+scan is enough - "presence of `?` or `#` → presence of a user info part (`@`) → split on `/`" - so
+the parser is hand-written. UUID validation does not rely on `java.util.UUID.fromString`
+(`fromString` also accepts input with loose digit counts) and explicitly matches the `8-4-4-4-12`
+hexadecimal format. The parser is a pure function (`String` + `Properties` → connection settings or
+failure) that does not touch the network, so PBT and example tests can cover it thoroughly.
 
-### 3. 認証情報の優先順位: 矛盾は黙って解決せずエラーにする【PLAN.md への追加・レビュー承認済み 2026-08-11】
+### 3. Credential precedence: report conflicts as errors instead of resolving them silently [addition to PLAN.md, approved in review 2026-08-11]
 
-`DriverManager.getConnection(url, user, password)` は user/password を Properties に
-詰めて渡すため、`user`/`password` と `accountId`/`apiToken` は同じ `Properties` 上で
-共存しうる。PLAN.md §4-3 は「優先順位を design.md に明記する」としているが、
-本設計では **単純な優先順位ではなく、値が食い違う場合はエラー** とする。
+`DriverManager.getConnection(url, user, password)` passes user/password packed into Properties, so
+`user`/`password` and `accountId`/`apiToken` can coexist in the same `Properties`.
+PLAN.md §4-3 says "state the precedence in design.md", but this design uses **an error when the
+values disagree, not a simple precedence**.
 
-- 片方だけ指定 → それを使う
-- 両方指定・値が同一 → その値を使う
-- 両方指定・値が異なる → `08001` で接続を拒否
+- Only one specified → use it
+- Both specified with identical values → use that value
+- Both specified with different values → refuse the connection with `08001`
 
-理由: 優先順位方式だと「DataGrip の Password 欄を直したのに Advanced タブの
-`apiToken` が勝っていて古いトークンが飛ぶ」といった無言の取り違えが起きる。
-未知キーをエラーにする方針（PLAN.md §4-6）と同じく、静かな取り違えを避ける側に倒す。
-代替案（`user`/`password` を常に優先）は実装が単純だが、上記の事故を検出できない。
+Reason: with precedence, silent mix-ups occur, such as "the DataGrip Password field was fixed, but
+`apiToken` on the Advanced tab wins and the old token is sent".
+Consistent with the policy of treating unknown keys as errors (PLAN.md §4-6), the design leans
+toward avoiding silent mix-ups.
+The alternative (always prefer `user`/`password`) is simpler to implement but cannot detect the
+accident above.
 
-### 4. 接続確立はネットワークに触れない。疎通確認は `isValid()` が担う
+### 4. Establishing a connection does not touch the network. `isValid()` checks reachability
 
-`connect()` は URL・プロパティの形式検証と設定オブジェクトの組み立てのみを行い、
-HTTP リクエストを送らない。これにより「URL・設定の誤り（`connect()` が即座に
-`08001` で失敗）」と「トークン・ネットワークの問題（`isValid()` が false、
-またはクエリ実行時に `28000` / `08006`）」が別の操作で切り分けられる（PLAN.md §4-6）。
-`isValid()` は `SELECT 1` を実送信し、例外を握りつぶして true/false に落とす
-（JDBC の契約どおり、引数が負のときだけ例外）。
+`connect()` only validates the URL and property format and builds the settings object; it sends no
+HTTP request. This separates "a mistake in the URL or settings (`connect()` fails immediately with
+`08001`)" from "a token or network problem (`isValid()` is false, or `28000` / `08006` at query
+execution)" into different operations (PLAN.md §4-6).
+`isValid()` actually sends `SELECT 1`, swallows exceptions, and reduces the outcome to true/false
+(per the JDBC contract, it throws only when the argument is negative).
 
-代替案（`connect()` の中で `SELECT 1` を打って疎通確認する）は DataGrip の
-Test Connection が 1 手で完了する利点があるが、接続のたびに 1 往復増え、
-かつ失敗理由が「接続できない」に丸まる。JetBrains の Test Connection は
-`isValid()` を呼ぶため、切り分けの利点を採る。
+The alternative (send `SELECT 1` inside `connect()` to check reachability) has the advantage that
+DataGrip's Test Connection finishes in one step, but it adds a round trip to every connection and
+collapses the failure reason into "cannot connect". JetBrains' Test Connection calls `isValid()`, so
+the advantage of separation is preferred.
 
-### 5. トランザクション: `setAutoCommit(false)` は例外にする【PLAN.md への追加・レビュー承認済み 2026-08-11】
+### 5. Transactions: `setAutoCommit(false)` throws [addition to PLAN.md, approved in review 2026-08-11]
 
-D1 の HTTP クエリ API は 1 リクエスト 1 文で、複数リクエストにまたがる
-トランザクションを提供しない。したがって autoCommit は常に true で固定し、
-`setAutoCommit(false)` / `commit()` / `rollback()` は `0A000` で失敗させる。
+The D1 HTTP query API takes 1 statement per request and offers no transactions spanning multiple
+requests. Therefore autoCommit is fixed to true, and `setAutoCommit(false)` / `commit()` /
+`rollback()` fail with `0A000`.
 
-代替案は「`setAutoCommit(false)` を黙って無視して true のままにする」だが、
-アプリケーションが更新をトランザクション境界で守っているつもりで守られていない
-状態になる。失敗を早く見せる側に倒す。IDE 側で「Manual commit」モードを選ぶと
-エラーになるが、それは実態に忠実な挙動であり、change C の README で明示する。
+The alternative is to "silently ignore `setAutoCommit(false)` and stay true", but that leaves an
+application believing its updates are protected by transaction boundaries when they are not. The
+design leans toward surfacing failures early. Choosing "Manual commit" mode in the IDE results in an
+error, which is faithful to reality, and the README of change C states it explicitly.
 
-### 6. 未実装メソッドは「全メソッド例外」の委譲先を手書きし `by` で委ねる
+### 6. Unimplemented methods: hand-write a delegate that throws from every method and delegate with `by`
 
-`java.sql.Connection` / `Statement` / `ResultSet` / `ResultSetMetaData` それぞれに、
-全メソッドが `SQLFeatureNotSupportedException`（`0A000`、メッセージにインターフェース名と
-メソッド名を含む）を投げる実装クラスを用意し、本体クラスは `by` でそれに委譲したうえで
-サポートするメソッドだけ `override` する（PLAN.md §5）。委譲先クラスは
-`internal/` に置き、公開 API には出さない。
+For each of `java.sql.Connection` / `Statement` / `ResultSet` / `ResultSetMetaData`, provide an
+implementation class in which every method throws `SQLFeatureNotSupportedException` (`0A000`, with
+the interface name and method name in the message); the main class delegates to it with `by` and
+`override`s only the supported methods (PLAN.md §5). The delegate classes live in `internal/` and
+are not part of the public API.
 
-代替案の動的プロキシ（`java.lang.reflect.Proxy` + `InvocationHandler`）は記述量が
-少ないが、(a) リフレクション経由になり shaded JAR / 将来の実行環境で扱いが増える、
-(b) 静的に「どのメソッドを override したか」が見えない、(c) `by` 委譲という
-PLAN.md §5 の方針から外れる、ため採らない。委譲先の手書き量は多いが一度きりで、
-change C はここに `override` を足すだけで済む。
+The alternative, a dynamic proxy (`java.lang.reflect.Proxy` + `InvocationHandler`), takes less code
+but is rejected because (a) it goes through reflection, which adds handling for the shaded JAR and
+future runtime environments, (b) "which methods are overridden" is not statically visible, and
+(c) it departs from the `by` delegation policy of PLAN.md §5. The delegates take a lot of
+hand-writing, but only once, and change C only needs to add `override`s.
 
-なお `getMetaData()`（`DatabaseMetaData`）は change C の対象なので、本 change では
-委譲先の既定動作どおり `0A000` を投げる。`unwrap` / `isWrapperFor` と
-`Connection.getSchema` 等の問い合わせ系のうち、JDBC が例外を許さないものは
-本体側で最小実装する。
+Note that `getMetaData()` (`DatabaseMetaData`) belongs to change C, so in this change it throws
+`0A000` per the delegate's default behavior. Among `unwrap` / `isWrapperFor` and queries such as
+`Connection.getSchema`, those for which JDBC does not permit exceptions get a minimal implementation
+in the main class.
 
-例外として、JDK の default 実装をそのまま使うメソッドが 6 つある
-（`beginRequest` / `endRequest` / `enquoteLiteral` / `enquoteIdentifier` /
-`isSimpleIdentifier` / `enquoteNCharLiteral`）。前 2 つは JDBC 仕様が「no-op のヒント」と
-定めており、投げると接続プールを持つホストを壊しかねない。後 4 つは JDK が正しい
-実装を提供しているので、投げるより使うほうが利用者の利益になる。これら以外の
-328 メソッドはすべて `0A000` を投げ、リフレクションで全メソッドを走査するテストで
-生成漏れを機械的に検出する。
+As an exception, there are 6 methods that use the JDK default implementation as is
+(`beginRequest` / `endRequest` / `enquoteLiteral` / `enquoteIdentifier` /
+`isSimpleIdentifier` / `enquoteNCharLiteral`). The JDBC specification defines the first 2 as
+"no-op hints", and throwing could break hosts that have a connection pool. For the last 4 the JDK
+provides correct implementations, so using them benefits users more than throwing. All the other
+328 methods throw `0A000`, and a test that scans every method through reflection automatically
+detects missing generation.
 
-### 6-2. ドライバー登録は ServiceLoader + 静的初期化子の両方が要る【PLAN.md §5 の訂正・実装時に判明】
+### 6-2. Driver registration needs both ServiceLoader and a static initializer [correction to PLAN.md §5, found during implementation]
 
-PLAN.md §5 と `openspec/config.yaml` は「ドライバー登録は ServiceLoader のみ
-（static 初期化ハック不要）」としていたが、これは JDK の実装と両立しない。
-`DriverManager.ensureDriversInitialized()`（JDK 21）は ServiceLoader で見つけた
-`java.sql.Driver` 実装を **生成するだけ** で、`registerDriver` を呼ばない。
-`getDriver` / `getConnection` が探索する `registeredDrivers` は
-`DriverManager.registerDriver()` でしか埋まらないため、静的初期化子が無いと
-永久に登録されない（実測でも ServiceLoader は成功、`getDrivers()` は空だった）。
+PLAN.md §5 and `openspec/config.yaml` said "driver registration is ServiceLoader only (no static
+initialization hack needed)", but this is incompatible with the JDK implementation.
+`DriverManager.ensureDriversInitialized()` (JDK 21) **only instantiates** the `java.sql.Driver`
+implementations found by ServiceLoader and does not call `registerDriver`.
+The `registeredDrivers` searched by `getDriver` / `getConnection` is filled only by
+`DriverManager.registerDriver()`, so without a static initializer the driver is never registered
+(measured as well: ServiceLoader succeeded, but `getDrivers()` was empty).
 
-したがって本ドライバーは次の 2 つを両方持つ。
+The driver therefore has both of the following.
 
-1. `META-INF/services/java.sql.Driver` — ServiceLoader にクラスを発見・生成させる
-2. クラス初期化時の `DriverManager.registerDriver(D1Driver())` — 実際に登録する
+1. `META-INF/services/java.sql.Driver` - lets ServiceLoader discover and instantiate the class
+2. `DriverManager.registerDriver(D1Driver())` at class initialization - performs the actual
+   registration
 
-JDBC 4.0 が不要にしたのは **利用者側の** `Class.forName("...Driver")` であって、
-ドライバー側の登録ブロックではない。PostgreSQL / MySQL / SQLite の各ドライバーも
-例外なくこの形を採っている。よって静的初期化子は「ハック」ではなく登録機構の片翼であり、
-要件は「利用者が明示的なクラスロードをしなくてよいこと」として spec に書き直した。
+What JDBC 4.0 made unnecessary is `Class.forName("...Driver")` **on the user side**, not the
+registration block on the driver side. The PostgreSQL / MySQL / SQLite drivers all take this form
+without exception. So the static initializer is not a "hack" but one half of the registration
+mechanism, and the requirement was rewritten in the spec as "users do not need to load the class
+explicitly".
 
-Kotlin では `companion object` の `init` ブロックが外側クラスの `<clinit>` から実行される
-ため、Java の static ブロックと同じ意味になる。登録は 1 インスタンスのみで、
-`D1Driver()` を手で生成しても二重登録は起きない。
+In Kotlin, the `init` block of a `companion object` runs from the `<clinit>` of the outer class, so
+it has the same meaning as a Java static block. Only one instance is registered, and creating
+`D1Driver()` by hand does not cause double registration.
 
-### 7. 例外変換のための internal 層への最小追加: 失敗に HTTP ステータスを持たせる
+### 7. Minimal addition to the internal layer for exception conversion: failures carry the HTTP status
 
-認証失敗（`28000`）と SQL エラー（`42000`）を区別するには、`errors[]` のコードだけでは
-足りない（Cloudflare のエラーコード体系は文書化が薄く、コード表への依存は脆い）。
-そこで `D1QueryResult.Failure` に HTTP ステータスコードを持たせ、JDBC 層は
-次の順で判定する。
+Distinguishing authentication failure (`28000`) from SQL errors (`42000`) takes more than the codes
+in `errors[]` (Cloudflare's error code system is thinly documented, and depending on a code table is
+fragile).
+So `D1QueryResult.Failure` carries the HTTP status code, and the JDBC layer decides in the following
+order.
 
-1. HTTP 401 / 403 → `SQLInvalidAuthorizationSpecException`（`28000`）
-2. それ以外の失敗で `errors[]` がある → `SQLSyntaxErrorException`（`42000`、
-   ベンダーコードに D1 のコードを設定）
+1. HTTP 401 / 403 → `SQLInvalidAuthorizationSpecException` (`28000`)
+2. Any other failure with `errors[]` → `SQLSyntaxErrorException` (`42000`, with the D1 code set as
+   the vendor code)
 3. `D1RetryExhaustedException` / `D1ServerErrorException` / `D1TransportException`
-   → `SQLTransientConnectionException`（`08006`）
-4. `D1ResponseFormatException` → `SQLNonTransientConnectionException`（`08000`）
+   → `SQLTransientConnectionException` (`08006`)
+4. `D1ResponseFormatException` → `SQLNonTransientConnectionException` (`08000`)
 
-`Failure` へのフィールド追加は change A の `d1-http-client` spec の要件を変えない
-（同 spec は HTTP ステータスの非公開を要求していない）ため、delta spec は起こさない。
-判定順を「ステータス優先」にしたのは、認証エラーが SQL の話に化けるのを防ぐため。
-SQLState `42000`（syntax error or access rule violation）はテーブル不在等も含む
-広いクラスなので、D1 の `errors[]` を一括でここに割り当てるのは妥当と判断した。
+Adding a field to `Failure` does not change the requirements of the `d1-http-client` spec of change
+A (that spec does not require the HTTP status to be hidden), so no delta spec is written.
+The order puts the status first so that authentication errors do not turn into an SQL matter.
+SQLState `42000` (syntax error or access rule violation) is a broad class that also covers things
+like a missing table, so assigning all D1 `errors[]` to it was judged reasonable.
 
-### 8. 値の型変換は「JSON の型を保ったまま要求された型へ寄せる」
+### 8. Value type conversion: "keep the JSON type and convert toward the requested type"
 
-change A の `JsonValue`（`JsonLong` / `JsonDouble` / `JsonString` / `JsonBoolean` /
-`JsonNull`）をそのまま行データとして保持し、`getXxx` の呼び出し時に変換する
-（spec `jdbc-statement-resultset` の変換表が正）。列の値を事前に Java 型へ
-正規化しないのは、`getString` と `getLong` で必要な情報が違う（整数/実数の区別）ためで、
-これは change A の D4（Long/Double を分ける判断）を JDBC 側で活かす形になる。
+The `JsonValue` of change A (`JsonLong` / `JsonDouble` / `JsonString` / `JsonBoolean` /
+`JsonNull`) is held as is for row data and converted when `getXxx` is called (the conversion table
+in spec `jdbc-statement-resultset` is the source of truth). Column values are not normalized to Java
+types in advance because `getString` and `getLong` need different information (the integer/real
+distinction); this is how the JDBC side benefits from change A's D4 (separating Long and Double).
 
-`JsonArray` / `JsonObject` が値として現れた列（D1 の BLOB は整数の配列で返る）は
-`0A000` を投げる。中途半端に文字列化して返すと、DataGrip 上で壊れたデータが
-正しい値のように見えるため。BLOB 対応は将来の change とする。
+Columns whose value is a `JsonArray` / `JsonObject` (D1 returns BLOBs as arrays of integers) throw
+`0A000`. Returning a half-baked string conversion would make broken data look like a correct value
+in DataGrip. BLOB support is left to a future change.
 
-### 9. `execute()` の結果集合有無は「行があるか、または読み取り専用文か」で判定
+### 9. Whether `execute()` has a result set: "are there rows, or is the statement read-only"
 
-D1 の応答は更新文でも `results: []` を返すため、応答だけからは「0 行の SELECT」と
-「UPDATE」を区別できない。そこで change A の SQL 分類器（`SqlClassifier.isReadOnly`）を
-併用し、**行が 1 件以上ある、または文が読み取り専用と判定される** 場合に
-結果集合ありとする。分類器はリトライ判定と同じものを使い回すので新規の判定ロジックは
-増えない。
+D1 responses return `results: []` for write statements too, so the response alone cannot distinguish
+"a SELECT with 0 rows" from "an UPDATE". So change A's SQL classifier (`SqlClassifier.isReadOnly`)
+is also used, and there is a result set when **there is at least one row, or the statement is
+classified as read-only**. The classifier is the same one used for the retry decision, so no new
+decision logic is added.
 
-一方 `executeQuery` / `executeUpdate` は寛容に扱う（`executeQuery` は更新文でも
-空の結果集合を返し、`executeUpdate` は SELECT でも変更行数 0 を返す）。JDBC の厳密な
-契約は「不適切な文なら例外」だが、D1 側に確実な判定材料がなく、分類器の誤判定で
-正しいクエリを弾く方が害が大きい。IDE のコンソールは `execute()` を使うため実害は小さい。
+`executeQuery` / `executeUpdate`, on the other hand, are lenient (`executeQuery` returns an empty
+result set even for a write statement, and `executeUpdate` returns 0 changed rows even for a
+SELECT). The strict JDBC contract is "throw for an inappropriate statement", but D1 gives no
+reliable basis for the decision, and rejecting a correct query because the classifier misjudged it
+does more harm. IDE consoles use `execute()`, so the practical impact is small.
 
-### 10. 統合テストは別ソースセットにせず、`enabledIf` でゲートする
+### 10. Integration tests are not a separate source set; they are gated with `enabledIf`
 
-`src/test/kotlin/.../integration/` にパッケージを分け、Kotest の `enabledIf` で
-`CLOUDFLARE_API_TOKEN` の有無を見てスペック単位で無効化する（PLAN.md §6-3）。
-Gradle の別ソースセット・別タスクにしないのは、`./gradlew test` 一発で
-「あるなら実行、無いならスキップ」が成立し、CI（change C）でも同じコマンドで
-済むため。テーブル名は `it_` + 実行ごとに一意な接尾辞とし、各スペックの
-`afterSpec` で `DROP TABLE IF EXISTS` する。接続情報は環境変数から読み、
-値をアサーションメッセージやログに出さない。
+They are separated by package under `src/test/kotlin/.../integration/`, and each spec is disabled
+with Kotest's `enabledIf` based on the presence of `CLOUDFLARE_API_TOKEN` (PLAN.md §6-3).
+They are not a separate Gradle source set or task so that a single `./gradlew test` means "run if
+present, skip if absent", and CI (change C) needs only the same command. Table names are `it_` + a
+suffix unique to each run, and each spec runs `DROP TABLE IF EXISTS` in `afterSpec`. Connection
+information is read from environment variables, and its values do not appear in assertion messages
+or logs.
 
-統合テストのカバー範囲は縦一本の確認に絞る: 接続 → `SELECT 1` → `CREATE TABLE` →
-`INSERT` → `SELECT`（型ごとの値と NULL）→ `DROP TABLE`。
+The coverage of the integration tests is limited to checking the vertical slice: connect →
+`SELECT 1` → `CREATE TABLE` → `INSERT` → `SELECT` (values per type and NULL) → `DROP TABLE`.
 
-### 11. 将来のクエリパラメータ候補の洗い出し（PLAN.md §4-4。実装はしない）
+### 11. Candidate future query parameters (PLAN.md §4-4. Not implemented)
 
-本 change ではクエリパラメータを 1 つも実装せず、すべてエラーにする。将来
-必要になりうる候補は以下で、いずれも D1 API のオプションではなく
-**ドライバー挙動の設定**である。導入時は「Properties 限定にするか、URL クエリにも
-出すか」を候補ごとに判断する（`baseUrl` と同様、送信先や認証に影響するものは
-Properties 限定）。
+This change implements no query parameters and treats all of them as errors. The candidates that may
+be needed in the future are below. None of them is a D1 API option; they are **settings for driver
+behavior**. When one is introduced, decide for each whether it is "Properties only, or also exposed
+in the URL query" (as with `baseUrl`, anything that affects the destination or authentication is
+Properties only).
 
-| 候補 | 内容 | 想定される既定値 |
+| Candidate | Content | Expected default |
 | --- | --- | --- |
-| `maxRetries` / `retryBackoff` | 読み取り専用クエリのリトライ回数・間隔 | 3 回 / 250-500-1000ms |
-| `connectTimeout` / `requestTimeout` | HTTP のタイムアウト | 10 秒 / 60 秒 |
-| `useRawEndpoint` | D1 の `/raw` を使い列順を保持する | false |
-| `sessionMode` | D1 Sessions API（read replica の整合性モード） | 無効 |
-| `hideInternalTables` | `_cf_*` / `sqlite_*` の除外（change C の実装に付随） | true |
-| `pragmaCacheTtl` | `PRAGMA table_info` 結果のキャッシュ（change C） | 有効 |
+| `maxRetries` / `retryBackoff` | Retry count and intervals for read-only queries | 3 times / 250-500-1000ms |
+| `connectTimeout` / `requestTimeout` | HTTP timeouts | 10 seconds / 60 seconds |
+| `useRawEndpoint` | Use D1 `/raw` to preserve column order | false |
+| `sessionMode` | D1 Sessions API (consistency mode for read replicas) | disabled |
+| `hideInternalTables` | Exclusion of `_cf_*` / `sqlite_*` (accompanies the change C implementation) | true |
+| `pragmaCacheTtl` | Caching of `PRAGMA table_info` results (change C) | enabled |
 
 ## Risks / Trade-offs
 
-- [URL 仕様は公開後に変えられない] → 実装が広がる前の本 change でレビューを受ける。
-  §1 を単一の正とし、実装・テスト・README すべてがここを参照する
-- [全行をメモリに保持する] → D1 は 1 リクエストで全行を返す API なので選択の余地がない。
-  大きな結果集合はドライバー以前に D1 側の制約に当たる。LIMIT を促すのは利用者の責務
-- [矛盾する認証情報をエラーにすると、既存の接続設定が動かなくなる場面がありうる] →
-  本ドライバーは未公開で既存利用者がいないため、厳しい側から始める。
-  緩める変更は後方互換だが、その逆は非互換
-- [`setAutoCommit(false)` の例外化で IDE の一部モードが使えない] → 実態に忠実。
-  change C の README に「D1 はトランザクション非対応」と明記する
-- [`execute()` の判定が SQL 分類器の精度に依存する] → 誤判定しても
-  「0 行の SELECT が更新件数 0 として見える」程度で、データは壊れない。
-  change C の PRAGMA 対応時に分類器の扱いを見直す
-- [統合テストが実 D1 の状態に依存する] → `it_` プレフィックス + 一意な接尾辞 +
-  `afterSpec` の `DROP TABLE IF EXISTS`。消し残しても次回の実行を妨げない
-- [認証エラーの判定を HTTP 401/403 に依存する] → Cloudflare が別ステータスで
-  認証エラーを返す可能性は残る。その場合も `42000` に落ちるだけで接続は失敗し、
-  D1 のメッセージは例外に含まれるため利用者は原因に到達できる
+- [The URL specification cannot be changed after publication] → review it in this change, before the
+  implementation spreads. §1 is the single source of truth, and the implementation, tests, and
+  README all refer to it
+- [All rows are held in memory] → D1 is an API that returns all rows in 1 request, so there is no
+  choice. A large result set hits D1's limits before it hits the driver. Encouraging LIMIT is the
+  user's responsibility
+- [Rejecting conflicting credentials may stop some existing connection settings from working] →
+  the driver is unpublished and has no existing users, so start strict. Relaxing later is backward
+  compatible; the reverse is not
+- [Throwing from `setAutoCommit(false)` makes some IDE modes unusable] → faithful to reality.
+  The README of change C states "D1 does not support transactions"
+- [The `execute()` decision depends on the accuracy of the SQL classifier] → even on a misjudgment,
+  the effect is only that "a SELECT with 0 rows looks like an update count of 0"; data is not
+  corrupted. Revisit the classifier's handling when adding PRAGMA support in change C
+- [Integration tests depend on the state of the real D1] → `it_` prefix + unique suffix +
+  `DROP TABLE IF EXISTS` in `afterSpec`. Leftovers do not block the next run
+- [Detecting authentication errors relies on HTTP 401/403] → Cloudflare could still return an
+  authentication error with another status. Even then it only falls to `42000`, the connection
+  fails, and the D1 message is included in the exception, so users can reach the cause
 
 ## Open Questions
 
-- `ResultSetMetaData` の SQL 型申告（`getColumnType` / `getColumnTypeName`）: D1 は
-  列の宣言型を返さないため、値からの推測か `PRAGMA table_info` の参照が必要になる。
-  DataGrip のグリッド表示に必要になった時点で change C で決める（本 change の
-  spec は列数・列名のみを要求しているので、後から足しても既存要件は変わらない）
-- `Statement.setQueryTimeout` / `setFetchSize` の扱い: 現状は `0A000`。無視して
-  成功させるべきかは DataGrip の実挙動を見てから（change C）判断する
-- 【change C への宿題】REST `/query` の複数文 1 リクエストが Workers バインディング
-  `batch()` と同等の原子性（1 文でも失敗したら全体ロールバック）を持つかを実 D1 で
-  実験し、持つ場合は `executeBatch()` をそこへ写像することを change C のバッチ設計で
-  検討する。DataGrip のグリッド Submit（複数行編集の一括送信）がこの恩恵を受けるかは、
-  DataGrip が Submit で `executeBatch()` を使うか 1 文ずつ `executeUpdate()` を呼ぶかに
-  依存するため、change C の DataGrip 目視確認で観察して判断する。なお `setAutoCommit(false)`
-  の裏で文をバッファして commit 時にまとめ送りする「トランザクション偽装」は、
-  `executeUpdate()` の戻り値契約と read-your-writes を壊すため行わない（D5 は維持）
+- The SQL types declared by `ResultSetMetaData` (`getColumnType` / `getColumnTypeName`): D1 does not
+  return the declared type of columns, so this needs inference from values or a lookup with
+  `PRAGMA table_info`. Decide in change C when DataGrip's grid display needs it (the spec of this
+  change requires only column count and column names, so adding this later does not change existing
+  requirements)
+- Handling of `Statement.setQueryTimeout` / `setFetchSize`: currently `0A000`. Whether to ignore
+  them and succeed is decided after observing DataGrip's actual behavior (change C)
+- [Homework for change C] Experiment against a real D1 to see whether multiple statements in 1 REST
+  `/query` request have the same atomicity as the Workers binding `batch()` (if even 1 statement
+  fails, everything is rolled back), and if so, consider mapping `executeBatch()` to it in change
+  C's batch design. Whether DataGrip's grid Submit (sending multiple row edits at once) benefits
+  depends on whether DataGrip uses `executeBatch()` on Submit or calls `executeUpdate()` one
+  statement at a time, so observe this in change C's visual verification in DataGrip. Note that
+  "faking transactions" by buffering statements behind `setAutoCommit(false)` and sending them
+  together at commit is not done, because it breaks the return value contract of `executeUpdate()`
+  and read-your-writes (D5 stands)

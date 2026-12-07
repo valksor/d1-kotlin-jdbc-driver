@@ -2,66 +2,67 @@
 
 ## Why
 
-change A〜C の完了でドライバーは DataGrip での実用状態に達したが、配布手段が
-「ローカルで `./gradlew shadowJar` した JAR を手で参照する」しかない。利用者
-（当面は作者本人）が安定した URL から検証可能な JAR を取得できるよう、CI で
-ビルドした shaded JAR を GitHub Release として公開する仕組みを整える。
-Release は immutable release（publish 後のタグ・アセットの変更・削除を GitHub が
-拒否する設定）を前提とし、「他人の IDE に読み込ませるバイナリ」として
-改竄不能性と出所検証可能性を持たせる。
+With changes A-C complete, the driver has reached practical use in DataGrip, but the only means of
+distribution is "manually reference a JAR built locally with `./gradlew shadowJar`". So that users
+(for the time being, the author) can get a verifiable JAR from a stable URL, set up a mechanism that
+publishes the shaded JAR built in CI as a GitHub Release.
+Releases assume immutable releases (a setting in which GitHub rejects changing or deleting the tag
+and assets after publish), giving tamper resistance and verifiable provenance to "a binary loaded
+into other people's IDEs".
 
 ## What Changes
 
-- リリースワークフロー `release.yml` を新設する（main への push で起動）:
-  - `build.gradle.kts` の `version` を読み、タグ `v<version>` が**既に存在すれば
-    何もしない**（タグ不存在方式。バージョン上げ忘れは沈黙するが、それは
-    「上げるまで何も起きない」安全側の挙動として許容する）
-  - タグが無ければ test + shadowJar を実行し、成果物の JAR が**ちょうど 1 個**
-    であることを検証したうえで、**draft release** を作成する
-    （JAR 添付・`--generate-notes`・`--target` でワークフロー実行時の SHA に固定）
-  - 同一バージョンの draft が既に存在する場合は削除して最新 SHA で作り直す
-    （draft はタグを作らないため、タグの掃除は不要）
-  - publish は人間が GitHub UI で行う手動ゲート。publish 時点でタグが作成され、
-    immutable release として凍結される
-- バージョン表記から `-SNAPSHOT` 慣習を廃止する。まず `0.0.3` でワークフローの
-  動作確認を行い、うまく回ることを確認後 `0.1.0` に上げる
-- `ci.yml` / `release.yml` の actions 参照を**コミット SHA ピン留め**に統一する
-- `release.yml` はシークレット不要（統合テストは `CLOUDFLARE_API_TOKEN` 不在で
-  自動スキップ — 既存の `build-distribution` 要件どおり）。permissions は
-  job 単位の最小権限（release 作成 job のみ `contents: write`）とし、
-  checkout は `persist-credentials: false` とする
-- リポジトリ設定での immutable release 有効化は GitHub 上の手動操作として
-  タスクに明記する（ワークフローからは設定できない）
+- Create a new release workflow `release.yml` (triggered by push to main):
+  - Read `version` from `build.gradle.kts`, and **do nothing if the tag `v<version>` already
+    exists** (tag absence method. Forgetting to bump the version is silent, but that is accepted as
+    the safe behavior "nothing happens until you bump it")
+  - If there is no tag, run test + shadowJar, verify that there is **exactly 1** artifact JAR, and
+    then create a **draft release**
+    (JAR attached, `--generate-notes`, pinned with `--target` to the SHA of the workflow run)
+  - If a draft of the same version already exists, delete it and recreate it with the latest SHA
+    (a draft does not create a tag, so no tag cleanup is needed)
+  - Publish is a manual gate performed by a human in the GitHub UI. The tag is created at publish
+    time, and the release is frozen as an immutable release
+- Drop the `-SNAPSHOT` convention from version notation. First check that the workflow works with
+  `0.0.3`, and raise it to `0.1.0` after confirming that it runs well
+- Make action references in `ci.yml` / `release.yml` uniformly **pinned to commit SHAs**
+- `release.yml` needs no secrets (integration tests are skipped automatically when
+  `CLOUDFLARE_API_TOKEN` is absent - per the existing `build-distribution` requirement). permissions
+  are least privilege per job (`contents: write` only for the job that creates the release), and
+  checkout uses `persist-credentials: false`
+- Record in the tasks that enabling immutable releases in the repository settings is a manual
+  operation on GitHub (it cannot be configured from a workflow)
 
 ## Capabilities
 
 ### New Capabilities
 
-- `release-publishing`: バージョン付き Release の作成条件（タグ不存在方式）、
-  draft + 手動 publish の運用、成果物検証（JAR 1 個・SHA 固定）、
-  immutable release 前提の不変性、ワークフローの権限・ピン留めの衛生要件
+- `release-publishing`: the conditions for creating a versioned Release (tag absence method), the
+  draft + manual publish operation, artifact verification (1 JAR, pinned SHA), immutability premised
+  on immutable releases, hygiene requirements for workflow permissions and pinning
 
 ### Modified Capabilities
 
-（なし — `build-distribution` の要件（JAR の内容・検証・テストのゲート）は
-変更しない。release.yml はそれらの既存 Gradle タスクを呼び出すだけ）
+(None - the requirements of `build-distribution` (JAR contents, verification, test gate) are not
+changed. release.yml only calls those existing Gradle tasks)
 
 ## Impact
 
-- 追加: `.github/workflows/release.yml`
-- 変更: `.github/workflows/ci.yml`（actions の SHA ピン留めのみ。ジョブ構成は不変）
-- 変更: `build.gradle.kts` の `version`（`0.0.3-SNAPSHOT` → `0.0.3`、検証後 `0.1.0`）
-- 変更: `README.md`（Release からの JAR 取得手順を追記）
-- 手動操作: リポジトリ設定で immutable release を有効化（GitHub UI）。
-  draft の publish も毎回 GitHub UI で行う
-- ランタイムコード（`src/`）への変更なし
+- Added: `.github/workflows/release.yml`
+- Changed: `.github/workflows/ci.yml` (only SHA pinning of actions. The job structure is unchanged)
+- Changed: `version` in `build.gradle.kts` (`0.0.3-SNAPSHOT` → `0.0.3`, then `0.1.0` after verification)
+- Changed: `README.md` (add the procedure for getting the JAR from a Release)
+- Manual operation: enable immutable releases in the repository settings (GitHub UI).
+  Publishing a draft is also done in the GitHub UI every time
+- No changes to runtime code (`src/`)
 
 ## Non-goals
 
-- **Maven Central / JetBrains Marketplace 等への公開**: 配布は GitHub Release のみ
-- **CHANGELOG.md の導入・changelog 自動 patch**: リリースノートは GitHub の
-  自動生成（`--generate-notes`）で足りる（利用者は当面作者本人のみ）
-- **pinact 等によるピン留めの継続検査ワークフロー**: 今後活発な開発を想定して
-  いないため、依存する仕組みを増やさない（ピン留め自体は行う）
-- **SNAPSHOT 方式のリリーストリガー**: タグ不存在方式を採用したため不要
-- **バージョン上げ忘れの自動検知**: 多発する場合は AI スキル等の運用側で対処する
+- **Publishing to Maven Central / JetBrains Marketplace, etc.**: distribution is GitHub Release only
+- **Introducing CHANGELOG.md or automatic changelog patching**: GitHub's automatic generation
+  (`--generate-notes`) is enough for release notes (for the time being the only user is the author)
+- **A workflow that continuously checks pinning with pinact, etc.**: active development is not
+  expected from here on, so do not add mechanisms to depend on (pinning itself is done)
+- **A SNAPSHOT-based release trigger**: unnecessary because the tag absence method was adopted
+- **Automatic detection of a forgotten version bump**: if it happens often, handle it operationally
+  with AI skills or the like

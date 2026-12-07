@@ -1,117 +1,130 @@
-# Change A: 基盤 — 設計
+# Change A: Foundation - Design
 
 ## Context
 
-リポジトリにはまだソースコードがない（動機は proposal.md、確定済みの前提は PLAN.md §1・§5）。
-本 change で Gradle 骨格・JSON コーデック・D1 HTTP クライアントを作り、change B の JDBC 層が
-`internal/` パッケージの上に載れる状態にする。要件は 3 つの delta spec
-（`json-codec` / `d1-http-client` / `build-distribution`）を正とする。
+The repository has no source code yet (see proposal.md for the motivation, and PLAN.md §1 and §5
+for the settled premises). This change builds the Gradle skeleton, the JSON codec, and the D1 HTTP
+client, so that the JDBC layer of change B can sit on top of the `internal/` package. The three
+delta specs (`json-codec` / `d1-http-client` / `build-distribution`) are the source of truth for
+requirements.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- `./gradlew test` がネットワーク・シークレットなしで常時緑になる開発ループの確立
-- `./gradlew shadowJar` + relocation 検証タスクが機械的に通る配布パイプライン
-- change B が使う内部 API（JSON 値モデル・D1 クエリ結果モデル・クライアント）の形の確定
+- A development loop in which `./gradlew test` is always green without network or secrets
+- A distribution pipeline in which `./gradlew shadowJar` + the relocation verification task pass
+  automatically
+- A settled shape for the internal API that change B uses (JSON value model, D1 query result model,
+  client)
 
 **Non-Goals:**
 
-- `java.sql.*` 型の公開・実装（例外の SQLException への変換も change B）
-- D1 `/raw` エンドポイント・Sessions API・クエリパラメータ設定（PLAN.md §4-4 の将来候補）
-- CI 構成（change C）
+- Exposing or implementing `java.sql.*` types (converting exceptions to SQLException is also change B)
+- The D1 `/raw` endpoint, the Sessions API, and query parameter settings (future candidates in
+  PLAN.md §4-4)
+- CI configuration (change C)
 
 ## Decisions
 
-### D1. ベースパッケージ名 = `dev.thinkami.d1jdbc`【レビュー承認済み 2026-08-11】
+### D1. Base package name = `dev.thinkami.d1jdbc` [approved in review 2026-08-11]
 
-作者名はパッケージ名で表現する方針（PLAN.md §4-1）に従い `dev.thinkami.d1jdbc` とする。
-relocation 先は `dev.thinkami.d1jdbc.shaded.kotlin`。
-検討した代替案は `com.github.thinkami.d1jdbc` / `io.github.thinkami.d1jdbc`
-（Maven Central 公開向き）だが、公開予定がないため採らなかった。
+Following the policy that the author name is expressed in the package name (PLAN.md §4-1), the base
+package is `dev.thinkami.d1jdbc`. The relocation target is `dev.thinkami.d1jdbc.shaded.kotlin`.
+The alternatives considered were `com.github.thinkami.d1jdbc` / `io.github.thinkami.d1jdbc`
+(suited to publishing on Maven Central), but they were rejected because there is no plan to publish.
 
-### D2. jvmTarget = 21【実機確認済み 2026-08-11】
+### D2. jvmTarget = 21 [verified on a real installation 2026-08-11]
 
-利用先 IDE（WebStorm、Database Tools 同梱）の実機で
-`Runtime version: 21.0.9+10-b1163.94 aarch64` を確認し、JBR 21 で確定
-（PLAN.md §1 の見込みどおり。同世代の JetBrains IDE は同じ JBR メジャーを積むため
-DataGrip 等でも同値）。Kotlin は最新安定版、Gradle は Wrapper で最新安定版に固定する。
-具体バージョンは apply 時に確認して version catalog（`gradle/libs.versions.toml`）に
-固定する。
+`Runtime version: 21.0.9+10-b1163.94 aarch64` was observed on a real installation of the consuming
+IDE (WebStorm, which bundles Database Tools), which settles on JBR 21
+(as PLAN.md §1 expected. JetBrains IDEs of the same generation ship the same JBR major, so DataGrip
+and others have the same value). Kotlin uses the latest stable version, and Gradle is pinned to the
+latest stable version through the Wrapper. The concrete versions are checked at apply time and
+pinned in the version catalog (`gradle/libs.versions.toml`).
 
-### D3. Shadow プラグイン（com.gradleup.shadow）+ relocation 2 系統
+### D3. Shadow plugin (com.gradleup.shadow) + two groups of relocations
 
-kotlin-stdlib は `org.jetbrains:annotations` を推移的ランタイム依存に持つため、
-relocation は `kotlin.**` → `dev.thinkami.d1jdbc.shaded.kotlin.**` に加え、
-`org.jetbrains.**` / `org.intellij.**` → `...shaded.org.jetbrains.**` 等の annotations 系も
-対象にする。検証タスク（`verifyShadowRelocation`）は shadowJar の後続として JAR エントリを
-走査し、`kotlin/`・`org/jetbrains/`・`org/intellij/` で始まる class エントリが 1 つでもあれば
-失敗させる（`check` には入れず `shadowJar` にフックする。ユニットテストの常時実行と
-配布物検証を分離するため）。
+kotlin-stdlib has `org.jetbrains:annotations` as a transitive runtime dependency, so relocation
+covers not only `kotlin.**` → `dev.thinkami.d1jdbc.shaded.kotlin.**` but also the annotation
+packages, such as `org.jetbrains.**` / `org.intellij.**` → `...shaded.org.jetbrains.**`.
+The verification task (`verifyShadowRelocation`) runs after shadowJar, scans the JAR entries, and
+fails if there is even one class entry starting with `kotlin/`, `org/jetbrains/`, or `org/intellij/`
+(it is hooked to `shadowJar` rather than added to `check`, to keep the always-on unit test run
+separate from verification of the distributable).
 
-### D4. JSON 値モデル = sealed interface + Long/Double の区別
+### D4. JSON value model = sealed interface + Long/Double distinction
 
-`Map<String, Any?>` ではなく sealed 階層（object / array / string / number / bool / null）で
-表現する。理由: (a) D1 の行値を JDBC の getLong/getDouble/getString に正しく割り当てるには
-「整数か実数か」を JSON 段階で保持する必要がある（spec `json-codec` の数値規則）、
-(b) `when` の網羅性検査が効く（PLAN.md §5 の sealed class 方針と一貫）。
-数値は「小数点・指数なしで Long に収まる → Long / それ以外 → Double」。
-パーサは文字列全体を 1 パスで読む再帰下降型。位置情報付きの専用例外を投げる。
-代替案（kotlinx.serialization）はランタイム依存追加になるため不可（PLAN.md §1）。
+Values are represented by a sealed hierarchy (object / array / string / number / bool / null)
+instead of `Map<String, Any?>`. Reasons: (a) mapping D1 row values correctly to JDBC
+getLong/getDouble/getString requires keeping "integer or real" from the JSON stage onward (the
+number rules in spec `json-codec`), and (b) `when` exhaustiveness checking applies (consistent with
+the sealed class policy in PLAN.md §5).
+A number without a decimal point or exponent that fits in a Long becomes a Long; anything else
+becomes a Double.
+The parser is recursive descent and reads the whole string in one pass. It throws a dedicated
+exception that carries the position.
+The alternative (kotlinx.serialization) is not allowed because it adds a runtime dependency
+(PLAN.md §1).
 
-### D5. D1HttpClient は同期 + 結果は sealed、輸送層エラーは例外
+### D5. D1HttpClient is synchronous, results are sealed, transport errors are exceptions
 
-JDBC は同期 API なので `HttpClient.send()` を使い、非同期化はしない。
-API レベルの結果（HTTP レスポンスを受信し解釈できた場合）は
-`成功(rows, meta) / APIエラー(code, message)` の sealed 型で返す。
-接続不能・タイムアウト・レスポンス解釈不能は内部例外（リトライ枯渇を表す型を含む）で表現し、
-SQLException への変換は change B の責務とする。meta は D1 が返す
-`changes` / `last_row_id` / `rows_read` / `rows_written` / `duration` を nullable フィールドで
-保持する（フィールド欠落に耐える）。
+JDBC is a synchronous API, so the client uses `HttpClient.send()` and does not go asynchronous.
+API-level results (when an HTTP response was received and could be interpreted) are returned as a
+sealed type: `success(rows, meta) / API error(code, message)`.
+Connection failures, timeouts, and uninterpretable responses are represented by internal exceptions
+(including a type for retry exhaustion), and converting them to SQLException is the responsibility
+of change B. meta holds the `changes` / `last_row_id` / `rows_read` / `rows_written` / `duration`
+values returned by D1 as nullable fields (to tolerate missing fields).
 
-### D6. リトライ = 固定スケジュールの指数バックオフ + sleep 注入
+### D6. Retries = fixed-schedule exponential backoff + injected sleep
 
-読み取り専用クエリのみ、429/5xx に対し最大 3 回再試行（PLAN.md §5）。バックオフは
-250ms → 500ms → 1000ms を基本とし、テストでは sleep 関数をコンストラクタ注入で
-差し替えて実時間を消費しない。429/5xx はレスポンスボディの解釈より先にステータスで
-判定する（エラーボディが JSON でなくてもリトライ判定できるように）。
+Only read-only queries are retried, up to 3 times, on 429/5xx (PLAN.md §5). The base backoff is
+250ms → 500ms → 1000ms; tests replace the sleep function through constructor injection so that no
+real time is spent. 429/5xx is decided from the status before the response body is interpreted (so
+the retry decision works even when the error body is not JSON).
 
-### D7. 読み取り専用判定: WITH 文は本体の DML を検査する【PLAN.md からの軽微な逸脱・レビュー承認済み 2026-08-11】
+### D7. Read-only detection: inspect the body of a WITH statement for DML [minor deviation from PLAN.md, approved in review 2026-08-11]
 
-PLAN.md §5 は「SELECT/EXPLAIN/WITH で始まる文を読み取り専用」とするが、SQLite は
-`WITH cte AS (...) DELETE FROM ...` のような CTE 付き DML を許すため、WITH を無条件に
-読み取り専用と見なすと**更新文を自動リトライして二重実行する危険**がある。
-そこで WITH 始まりの文に限り、文中に INSERT / UPDATE / DELETE / REPLACE キーワードが
-現れたら非読み取り専用に倒す（保守的判定。誤って非読み取り専用にしてもリトライが
-減るだけで安全側）。キーワード照合は単語境界で行い、文字列リテラル・コメント内は
-除外する。SELECT / EXPLAIN 始まりは従来どおり読み取り専用。
+PLAN.md §5 says that "statements starting with SELECT/EXPLAIN/WITH are read-only", but SQLite allows
+DML with a CTE, such as `WITH cte AS (...) DELETE FROM ...`, so treating WITH as unconditionally
+read-only **risks automatically retrying a write statement and executing it twice**.
+Therefore, only for statements starting with WITH, the statement is treated as not read-only if an
+INSERT / UPDATE / DELETE / REPLACE keyword appears in it (a conservative decision: wrongly treating
+a statement as not read-only only reduces retries, which is the safe side). Keywords are matched on
+word boundaries, excluding string literals and comments. Statements starting with SELECT / EXPLAIN
+remain read-only as before.
 
-### D8. テスト構成
+### D8. Test layout
 
-- PBT（kotest-property）: JSON ラウンドトリップ（任意の値 → 書き出し → パース → 一致）、
-  エスケープ・サロゲート・境界数値・ネスト深度、SQL 分類器（大文字小文字・コメント・空白の
-  バリエーション）。反例が出たら shrink 結果を事例テストに固定化（PLAN.md §6-1）
-- 事例テスト（Kotest FunSpec + MockWebServer）: 成功・`errors[]`・429→成功・5xx×4（枯渇）・
-  INSERT 非リトライ・認証ヘッダーとリクエストボディの検証・トークン非漏洩
-- MockWebServer は OkHttp 系の test 依存としてのみ追加（runtimeClasspath には現れない —
-  spec `build-distribution` の依存制約シナリオで機械検証）
+- PBT (kotest-property): JSON round trip (any value → write → parse → equal), escapes, surrogates,
+  boundary numbers, nesting depth, and the SQL classifier (variations of case, comments, and
+  whitespace). When a counterexample appears, the shrunk result is pinned as an example test
+  (PLAN.md §6-1)
+- Example tests (Kotest FunSpec + MockWebServer): success, `errors[]`, 429→success,
+  5xx×4 (exhaustion), no retry for INSERT, verification of the authentication header and request
+  body, no token leakage
+- MockWebServer is added only as an OkHttp-family test dependency (it does not appear in
+  runtimeClasspath - verified automatically by the dependency constraint scenario in spec
+  `build-distribution`)
 
 ## Risks / Trade-offs
 
-- [自作 JSON パーサのバグは全機能に波及する] → PBT のラウンドトリップ性質を最重要テストとし、
-  反例を事例テストに固定化して回帰を防ぐ
-- [relocation が Kotlin メタデータ（`@Metadata`・`kotlin_builtins` 等）を壊す可能性] →
-  ドライバーは Java（JDBC）ホストから呼ばれるためリフレクションベースの Kotlin 機能は
-  使わない方針とし、検証タスク + shaded JAR に対するスモーク（JAR を classpath にした
-  実行確認は change C の DataGrip 確認で最終担保）で検出する
-- [バックオフ値のハードコード] → 将来クエリパラメータ設定（PLAN.md §4-4）で外出しする
-  余地を残すが、本 change では定数で十分
-- [WITH 文の保守的判定は読み取り専用 CTE クエリのリトライ機会を失う] → 失うのは
-  リトライだけで正しさは損なわない。許容する（D7）
+- [A bug in the hand-written JSON parser affects every feature] → treat the PBT round-trip property
+  as the most important test, and pin counterexamples as example tests to prevent regressions
+- [Relocation may break Kotlin metadata (`@Metadata`, `kotlin_builtins`, etc.)] →
+  the driver is called from a Java (JDBC) host, so the policy is not to use reflection-based Kotlin
+  features; problems are detected by the verification task plus a smoke test of the shaded JAR (the
+  run with the JAR on the classpath is ultimately covered by the DataGrip check in change C)
+- [Hardcoded backoff values] → room is left to externalize them later through query parameter
+  settings (PLAN.md §4-4), but constants are enough for this change
+- [The conservative decision for WITH statements loses retry opportunities for read-only CTE
+  queries] → only retries are lost; correctness is not affected. Accepted (D7)
 
 ## Open Questions
 
-- バックオフへのジッター付与と `Retry-After` ヘッダーの尊重: 挙動仕様を変えずに後から
-  追加できるため本 change では見送り（必要になったら change C 以降で検討）
-- Kotest / MockWebServer / Kotlin / Gradle の具体バージョン: apply 時の最新安定版を
-  version catalog に固定（specs には影響しない）
+- Adding jitter to the backoff and honoring the `Retry-After` header: deferred in this change
+  because they can be added later without changing the behavior spec (consider in change C or later
+  if needed)
+- Concrete versions of Kotest / MockWebServer / Kotlin / Gradle: pin the latest stable versions at
+  apply time in the version catalog (no effect on the specs)

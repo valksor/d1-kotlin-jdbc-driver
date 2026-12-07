@@ -2,187 +2,188 @@
 
 ## MODIFIED Requirements
 
-### Requirement: トランザクション制御の扱い
+### Requirement: Handling of transaction control
 
-D1 の HTTP クエリ API は複数リクエストにまたがるトランザクションを提供しないため、
-実際の実行は常に自動コミットであり、各文は送信された時点で効果が確定する。
+The D1 HTTP query API does not provide transactions spanning multiple requests, so actual execution
+is always auto-commit, and each statement takes effect when it is sent.
 
-一方、JetBrains IDE のグリッド編集（Submit）は、トランザクションモードの設定
-（Tx: Auto）や変更件数（1 セルの変更でも）に関わらず、無条件に
-「自動コミット無効化 → DML → コミット」の呼び出し列を使う（DataGrip 実機で確認・
-2026-08-12。これを回避する IDE 側の設定は無い）。無効化要求を拒否すると
-グリッド編集そのものが使えなくなるため、接続は次のとおり振る舞わなければならない。
+On the other hand, grid editing (Submit) in JetBrains IDEs unconditionally uses the call sequence
+"disable auto-commit → DML → commit", regardless of the transaction mode setting (Tx: Auto) or the
+number of changes (even a 1-cell change) (confirmed on a real DataGrip, 2026-08-12. No IDE setting
+avoids this). Rejecting the disable request would make grid editing itself unusable, so a connection
+must behave as follows.
 
-- 自動コミットの無効化要求（`setAutoCommit(false)`）は受理し、成功させなければ
-  ならない（MUST）。受理後も各文が送信時点で確定する実行の挙動を変えてはならない
-  （MUST NOT）
-- 自動コミット設定の問い合わせは、最後に設定された値を返さなければならない（MUST）
-- 無効化中のコミット要求は無操作で成功しなければならない（MUST）
-  （各文は実行時点で確定済みであり、「すべて確定している」という報告は常に真）。
-  自動コミット中のコミット要求は例外を投げなければならない（MUST）（JDBC の契約）
-- ロールバック要求の扱いは「嘘になるかどうか」で分ける。無効化してから書き込みの
-  可能性がある文を 1 つも実行していない区間では、取り消すべきものが無く
-  「何も取り消さない」が真なので、無操作で成功しなければならない（MUST）
-  （グリッド Submit はトランザクション開始直後に防御的なロールバックを無条件に呼ぶため、
-  ここで例外にすると Submit 自体が成立しない）。書き込みの可能性がある文を実行した後の
-  ロールバックは、成功したように見せかけてはならず（MUST NOT）、実行済みの文の効果が
-  取り消されないことが分かる例外を投げなければならない（MUST）。ここが
-  「取り消せるふりをしない」原則を守る線であり、無操作で成功させるとホストと利用者に
-  「変更が戻った」と誤解させる。区間はコミットまたは自動コミット設定の変更で締まり、
-  記録はリセットされる（MUST）
+- A request to disable auto-commit (`setAutoCommit(false)`) MUST be accepted and succeed. After
+  accepting it, the execution behavior in which each statement is committed when sent MUST NOT change
+- A query of the auto-commit setting MUST return the value last set
+- A commit request while disabled MUST succeed as a no-op
+  (each statement is already committed at execution time, so the report "everything is committed" is
+  always true). A commit request during auto-commit MUST throw an exception (the JDBC contract)
+- Rollback requests are handled according to "whether it would be a lie". In a section where no
+  statement that may write has been executed since disabling, there is nothing to undo and "nothing
+  is undone" is true, so it MUST succeed as a no-op
+  (grid Submit unconditionally calls a defensive rollback right after starting a transaction, so
+  throwing here would make Submit itself impossible). A rollback after executing a statement that
+  may write MUST NOT pretend to succeed, and MUST throw an exception that makes clear that the
+  effects of the executed statements are not undone. This is the line that upholds the principle of
+  "not pretending to be able to undo"; succeeding as a no-op would mislead the host and the user into
+  thinking "the changes were undone". A section is closed by a commit or a change of the auto-commit
+  setting, and the record MUST be reset
 
-#### Scenario: グリッド Submit と同じ呼び出し列
+#### Scenario: Same call sequence as grid Submit
 
-- **WHEN** `setAutoCommit(false)` → `rollback()`（防御的清掃） → 更新文の実行 → `commit()` → `setAutoCommit(true)` の順に呼ぶ
-- **THEN** すべて成功し、更新文は commit を待たず実行時点で D1 へ送信される
+- **WHEN** calling `setAutoCommit(false)` → `rollback()` (defensive cleanup) → execution of a write statement → `commit()` → `setAutoCommit(true)` in order
+- **THEN** all succeed, and the write statement is sent to D1 at execution time without waiting for commit
 
-#### Scenario: 自動コミットの問い合わせ
+#### Scenario: Querying auto-commit
 
-- **WHEN** 接続直後、および `setAutoCommit(false)` の後に自動コミット設定を問い合わせる
-- **THEN** それぞれ true と false が返る
+- **WHEN** the auto-commit setting is queried right after connecting, and after `setAutoCommit(false)`
+- **THEN** true and false are returned respectively
 
-#### Scenario: 自動コミットの無効化
+#### Scenario: Disabling auto-commit
 
-- **WHEN** 自動コミットを false に設定し、更新文を実行する
-- **THEN** 設定は成功し、更新文はコミットを待たず実行時点で D1 へ送信される
+- **WHEN** auto-commit is set to false and a write statement is executed
+- **THEN** the setting succeeds, and the write statement is sent to D1 at execution time without waiting for commit
 
-#### Scenario: 明示的なコミット
+#### Scenario: Explicit commit
 
-- **WHEN** 自動コミット無効化中にコミットを要求する / 自動コミットのままコミットを要求する
-- **THEN** 前者はリクエストを送らず無操作で成功し、後者は例外が投げられる
+- **WHEN** a commit is requested while auto-commit is disabled / a commit is requested while still in auto-commit
+- **THEN** the former succeeds as a no-op without sending a request, and the latter throws an exception
 
-#### Scenario: 取り消すべきものが無いロールバック
+#### Scenario: Rollback with nothing to undo
 
-- **WHEN** 自動コミットを無効化し、書き込みを実行せずに（または読み取りだけ実行して）ロールバックを要求する
-- **THEN** 無操作で成功し、リクエストは送信されない
+- **WHEN** auto-commit is disabled and a rollback is requested without executing a write (or after executing only reads)
+- **THEN** it succeeds as a no-op and no request is sent
 
-#### Scenario: ロールバックの拒否
+#### Scenario: Rejecting rollback
 
-- **WHEN** 自動コミット無効化中に更新文を実行した後、ロールバックを要求する
-- **THEN** 例外が投げられ、メッセージから実行済みの文の効果が残っていることが分かる
+- **WHEN** a rollback is requested after executing a write statement while auto-commit is disabled
+- **THEN** an exception is thrown, and its message makes clear that the effects of the executed statement remain
 
-#### Scenario: コミットによる区間の締め
+#### Scenario: Closing the section by commit
 
-- **WHEN** 無効化中に更新文を実行し、コミットした後にロールバックを要求する
-- **THEN** ロールバックは無操作で成功する
+- **WHEN** a write statement is executed while disabled, committed, and then a rollback is requested
+- **THEN** the rollback succeeds as a no-op
 
 ## ADDED Requirements
 
-### Requirement: 接続の警告チェーン
+### Requirement: Connection warnings chain
 
-接続の警告問い合わせ（`getWarnings`）は、接続が開いている間は常に null を
-返さなければならず（MUST）、未サポート例外を投げてはならない（MUST NOT）。
-警告のクリア（`clearWarnings`）は無操作で成功しなければならない（MUST）。
-閉じた接続への警告問い合わせは例外を投げなければならない（MUST）（JDBC の契約）。
+The connection warnings query (`getWarnings`) MUST always return null while the connection is open,
+and MUST NOT throw an unsupported exception.
+Clearing warnings (`clearWarnings`) MUST succeed as a no-op.
+A warnings query on a closed connection MUST throw an exception (the JDBC contract).
 
-JetBrains IDE は Test Connection 時に `getWarnings` を呼び、`SQLFeatureNotSupportedException`
-（`0A000`）だと接続確認自体が失敗する（change B の DataGrip 実機確認・2026-08-12。
-実装は change B で修正済みで、本要件はその挙動の仕様化である）。
+JetBrains IDEs call `getWarnings` during Test Connection, and with
+`SQLFeatureNotSupportedException` (`0A000`) the connection check itself fails (verification on a real
+DataGrip in change B, 2026-08-12. The implementation was fixed in change B, and this requirement
+specifies that behavior).
 
-#### Scenario: 開いている接続の警告確認
+#### Scenario: Checking warnings on an open connection
 
-- **WHEN** 接続直後に警告を問い合わせる
-- **THEN** null が返り、例外は投げられない
+- **WHEN** warnings are queried right after connecting
+- **THEN** null is returned and no exception is thrown
 
-#### Scenario: 閉じた接続の警告確認
+#### Scenario: Checking warnings on a closed connection
 
-- **WHEN** 接続を閉じた後に警告を問い合わせる
-- **THEN** 例外が投げられる
+- **WHEN** warnings are queried after the connection is closed
+- **THEN** an exception is thrown
 
-### Requirement: 接続からのメタデータ取得
+### Requirement: Retrieving metadata from a connection
 
-接続のメタデータ取得（`getMetaData`）は、機能する `DatabaseMetaData` を
-返さなければならず（MUST）、未サポート例外を投げてはならない（MUST NOT）。
-返されるメタデータの挙動は `jdbc-database-metadata` に従う。閉じた接続からの
-メタデータ取得は例外を投げなければならない（MUST）。
+Retrieving metadata from a connection (`getMetaData`) MUST return a functioning `DatabaseMetaData`
+and MUST NOT throw an unsupported exception.
+The behavior of the returned metadata follows `jdbc-database-metadata`. Retrieving metadata from a
+closed connection MUST throw an exception.
 
-#### Scenario: メタデータの取得
+#### Scenario: Retrieving metadata
 
-- **WHEN** 開いている接続からメタデータを取得し、ドライバー名を問い合わせる
-- **THEN** 未サポート例外は投げられず、`jdbc-database-metadata` の定めるドライバー名が返る
+- **WHEN** metadata is obtained from an open connection and the driver name is queried
+- **THEN** no unsupported exception is thrown, and the driver name defined by `jdbc-database-metadata` is returned
 
-### Requirement: 接続の設定・状態問い合わせ
+### Requirement: Connection setting and state queries
 
-接続は、JDBC ホストが接続の性質を調べるために呼ぶ問い合わせ（カタログ名・スキーマ名・
-トランザクション隔離水準・カーソル保持・クライアント情報・型マップ・
-ネットワークタイムアウト・SQL のネイティブ変換・アンラップ）に対して、未サポート例外を
-投げてはならない（MUST NOT）。JetBrains IDE はこれらを接続直後や結果表示のたびに呼ぶため、
-1 つでも例外にすると操作がそこで止まる。
+For the queries that JDBC hosts call to examine the properties of a connection (catalog name, schema
+name, transaction isolation level, cursor holdability, client info, type map, network timeout,
+native SQL conversion, unwrapping), a connection MUST NOT throw unsupported exceptions. JetBrains
+IDEs call these right after connecting and every time results are displayed, so if even one throws,
+the operation stops there.
 
-D1 が概念を持たない項目については、次のとおり実態を表す値を返さなければならない（MUST）。
+For items whose concept D1 does not have, the following values that represent reality MUST be
+returned.
 
-- カタログ名: null（設定要求は無視して成功させる）
-- スキーマ名: `main`（`jdbc-database-metadata` の単一スキーマ申告と一致させる。
-  設定要求は無視して成功させる）
-- トランザクション隔離水準: 「トランザクションなし」
-- カーソル保持: 「コミット時にカーソルを閉じる」
-- クライアント情報・型マップ: 空
+- Catalog name: null (ignore set requests and succeed)
+- Schema name: `main` (consistent with the single schema report of `jdbc-database-metadata`.
+  Ignore set requests and succeed)
+- Transaction isolation level: "no transaction"
+- Cursor holdability: "close cursors at commit"
+- Client info and type map: empty
 
-トランザクション隔離水準の設定要求は、JDBC 標準の水準であれば無操作で
-受理しなければならない（MUST）（JetBrains IDE のグリッド Submit がトランザクション
-開始時に設定するため。D1 は各リクエストを原子的・直列に実行するので、どの水準を
-求められても実挙動がそれを下回ることはなく、JDBC も水準の読み替えを認めている）。
-受理後も問い合わせは実態である「トランザクションなし」を返さなければならない（MUST）。
-標準外の値は例外を投げなければならない（MUST）。
+A request to set the transaction isolation level MUST be accepted as a no-op if it is a JDBC
+standard level (because grid Submit in JetBrains IDEs sets it when starting a transaction. D1
+executes each request atomically and serially, so whatever level is requested, the actual behavior
+is never weaker, and JDBC also permits substituting levels).
+After accepting it, the query MUST still return the reality, "no transaction".
+A non-standard value MUST throw an exception.
 
-一方、実際の挙動と異なる状態を装う設定（コミットをまたぐカーソル保持など）は、
-成功させず例外を投げなければならない（MUST）。SQL のネイティブ変換は、
-JDBC のエスケープ構文を解釈しないため入力をそのまま返さなければならない（MUST）。
+On the other hand, a setting that pretends to a state different from actual behavior (such as holding
+cursors over commit) MUST NOT succeed and MUST throw an exception. Native SQL conversion MUST return
+the input unchanged, because JDBC escape syntax is not interpreted.
 
-#### Scenario: 持たない概念の問い合わせ
+#### Scenario: Querying concepts that do not exist
 
-- **WHEN** カタログ名・スキーマ名・クライアント情報を問い合わせる
-- **THEN** それぞれ null・`main`・空が返り、例外は投げられない
+- **WHEN** the catalog name, schema name, and client info are queried
+- **THEN** null, `main`, and empty are returned respectively, and no exception is thrown
 
-#### Scenario: 隔離水準の設定の受理
+#### Scenario: Accepting an isolation level setting
 
-- **WHEN** 標準の隔離水準（READ_COMMITTED 等）を設定してから問い合わせる
-- **THEN** 設定は成功し、問い合わせは「トランザクションなし」を返す
+- **WHEN** a standard isolation level (READ_COMMITTED, etc.) is set and then queried
+- **THEN** the setting succeeds, and the query returns "no transaction"
 
-#### Scenario: 実際と異なる設定の拒否
+#### Scenario: Rejecting a setting that differs from reality
 
-- **WHEN** コミットをまたぐカーソル保持を設定しようとする
-- **THEN** 例外が投げられ、設定は変わらない
+- **WHEN** setting cursor holdability over commit is attempted
+- **THEN** an exception is thrown and the setting does not change
 
-#### Scenario: カタログ設定の無視
+#### Scenario: Ignoring the catalog setting
 
-- **WHEN** カタログ名を設定してから問い合わせる
-- **THEN** 例外は投げられず、問い合わせ結果は null のままである
+- **WHEN** the catalog name is set and then queried
+- **THEN** no exception is thrown, and the query result remains null
 
-### Requirement: 結果集合の種別を指定した文の生成
+### Requirement: Creating statements with a specified result set type
 
-接続は、結果集合の種別・並行性・カーソル保持を指定する文の生成 API を
-提供しなければならない（MUST）。本ドライバーが作れる結果集合は
-「前方向・読み取り専用・コミット時クローズ」だけであり、それに一致する指定は
-受理しなければならない（MUST）。
+A connection MUST provide the statement creation APIs that specify result set type, concurrency, and
+cursor holdability. The only result sets this driver can create are "forward-only, read-only,
+closed at commit", and specifications matching that MUST be accepted.
 
-一致しない指定（スクロール可能・更新可能・コミットをまたぐ保持）は、黙って
-格下げしてはならず（MUST NOT）、例外を投げなければならない（MUST）。
-更新可能な結果集合を装うと、ホストが結果集合経由で行った編集が静かに失われるため。
+Specifications that do not match (scrollable, updatable, held over commit) MUST NOT be silently
+downgraded, and MUST throw an exception.
+This is because pretending to be an updatable result set would silently lose edits that the host
+makes through the result set.
 
-#### Scenario: 作れる種別の指定
+#### Scenario: Specifying a type that can be created
 
-- **WHEN** 前方向・読み取り専用を指定して文を生成する
-- **THEN** 文が返り、例外は投げられない
+- **WHEN** a statement is created specifying forward-only and read-only
+- **THEN** a statement is returned and no exception is thrown
 
-#### Scenario: 作れない種別の指定
+#### Scenario: Specifying a type that cannot be created
 
-- **WHEN** 更新可能な結果集合を指定して文を生成する
-- **THEN** 例外が投げられる
+- **WHEN** a statement is created specifying an updatable result set
+- **THEN** an exception is thrown
 
-### Requirement: 準備済み文の生成
+### Requirement: Creating prepared statements
 
-接続はプレースホルダ付き SQL から準備済み文を生成できなければならない（MUST）
-（挙動は `jdbc-prepared-statement` に従う）。生成キー返却の指定
-（`RETURN_GENERATED_KEYS` / `NO_GENERATED_KEYS`）を伴う生成も受け付けなければ
-ならない（MUST）。閉じた接続からの生成は例外を投げなければならない（MUST）。
+A connection MUST be able to create a prepared statement from SQL with placeholders
+(behavior follows `jdbc-prepared-statement`). Creation with a generated key return specification
+(`RETURN_GENERATED_KEYS` / `NO_GENERATED_KEYS`) MUST also be accepted. Creation from a closed
+connection MUST throw an exception.
 
-#### Scenario: 準備済み文の生成
+#### Scenario: Creating a prepared statement
 
-- **WHEN** 開いている接続で `prepareStatement("SELECT * FROM t WHERE id = ?")` を呼ぶ
-- **THEN** 準備済み文が返り、例外は投げられない
+- **WHEN** `prepareStatement("SELECT * FROM t WHERE id = ?")` is called on an open connection
+- **THEN** a prepared statement is returned and no exception is thrown
 
-#### Scenario: 閉じた接続からの生成
+#### Scenario: Creation from a closed connection
 
-- **WHEN** 閉じた接続で準備済み文を生成しようとする
-- **THEN** 例外が投げられる
+- **WHEN** creating a prepared statement on a closed connection is attempted
+- **THEN** an exception is thrown

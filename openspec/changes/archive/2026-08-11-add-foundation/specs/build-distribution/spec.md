@@ -1,65 +1,66 @@
-# build-distribution 差分スペック
+# build-distribution delta spec
 
 ## Purpose
 
-ドライバーの配布物（shaded JAR 1 つ）が満たすべき要件 — ランタイム依存の制約、
-kotlin-stdlib の relocation、その機械検証 — を定義する。DataGrip 等の Kotlin 製ホストに
-Custom JAR として読み込まれても stdlib 衝突を起こさないことを保証する。
+Defines the requirements that the driver distributable (a single shaded JAR) must satisfy -
+constraints on runtime dependencies, relocation of kotlin-stdlib, and automated verification of it.
+It guarantees that loading the driver as a Custom JAR into a Kotlin-based host such as DataGrip
+does not cause stdlib conflicts.
 
 ## ADDED Requirements
 
-### Requirement: ランタイム依存の制約
+### Requirement: Runtime dependency constraint
 
-ドライバーのランタイム依存は kotlin-stdlib のみでなければならない（MUST）。
-それ以外のランタイム依存を追加してはならない（MUST NOT）。テスト依存と
-ビルド時プラグインはこの制約の対象外とする（PLAN.md §1）。
+kotlin-stdlib MUST be the only runtime dependency of the driver.
+Other runtime dependencies MUST NOT be added. Test dependencies and build-time plugins are not
+subject to this constraint (PLAN.md §1).
 
-#### Scenario: 依存関係の確認
+#### Scenario: Checking dependencies
 
-- **WHEN** ビルドのランタイム依存解決結果（runtimeClasspath）を確認する
-- **THEN** kotlin-stdlib（およびその同梱物）以外のアーティファクトが含まれない
+- **WHEN** the resolved runtime dependencies of the build (runtimeClasspath) are checked
+- **THEN** no artifacts other than kotlin-stdlib (and what ships with it) are included
 
-### Requirement: shaded JAR の生成と relocation
+### Requirement: Shaded JAR generation and relocation
 
-ビルドは単一の shaded JAR を生成できなければならない（MUST）。JAR には
-ドライバー本体と kotlin-stdlib が同梱され、kotlin-stdlib のクラスは
-ドライバー自身のパッケージ配下（`<自パッケージ>.shaded.kotlin`）へ relocate
-されていなければならない（MUST）。JAR 内に `kotlin/` 直下のクラスが
-残っていてはならない（MUST NOT）（PLAN.md §1）。
+The build MUST be able to produce a single shaded JAR. The JAR bundles the driver itself and
+kotlin-stdlib, and the kotlin-stdlib classes MUST be relocated under the driver's own package
+(`<own package>.shaded.kotlin`). Classes directly under `kotlin/` MUST NOT remain in the JAR
+(PLAN.md §1).
 
-#### Scenario: shaded JAR の内容
+#### Scenario: Shaded JAR contents
 
-- **WHEN** shaded JAR を生成し、エントリ一覧を確認する
-- **THEN** ドライバーのクラスと `<自パッケージ>/shaded/kotlin/` 配下のクラスが存在し、`kotlin/` で始まるクラスエントリは存在しない
+- **WHEN** the shaded JAR is built and its entry list is checked
+- **THEN** the driver classes and classes under `<own package>/shaded/kotlin/` exist, and there are no class entries starting with `kotlin/`
 
-#### Scenario: ホストからの参照
+#### Scenario: Reference from the host
 
-- **WHEN** shaded JAR を生成する
-- **THEN** 生成物はリポジトリ内の `build/libs/` に単一の JAR として置かれ、ホスト側（DataGrip）からファイルとして参照できる
+- **WHEN** the shaded JAR is built
+- **THEN** the output is placed as a single JAR in `build/libs/` inside the repository, where the host side (DataGrip) can reference it as a file
 
-### Requirement: relocation の機械検証
+### Requirement: Automated relocation verification
 
-ビルドは relocation の成否を機械的に検証するタスクを提供しなければならない（MUST）。
-検証は shaded JAR のエントリを走査し、relocate 漏れ（`kotlin/` 直下のクラス等）を
-検出したらビルドを失敗させなければならない（MUST）。
+The build MUST provide a task that automatically verifies whether relocation succeeded.
+The verification MUST scan the entries of the shaded JAR and fail the build if it detects anything
+that was not relocated (such as classes directly under `kotlin/`).
 
-#### Scenario: relocate 漏れの検出
+#### Scenario: Detecting missed relocation
 
-- **WHEN** relocation 設定が壊れた状態で検証タスクを実行する
-- **THEN** タスクは失敗し、問題のエントリが報告される
+- **WHEN** the verification task runs while the relocation settings are broken
+- **THEN** the task fails and reports the offending entries
 
-#### Scenario: 正常時の通過
+#### Scenario: Passing when correct
 
-- **WHEN** 正しく relocate された shaded JAR に対して検証タスクを実行する
-- **THEN** タスクは成功する
+- **WHEN** the verification task runs against a correctly relocated shaded JAR
+- **THEN** the task succeeds
 
-### Requirement: ネットワーク不要のテスト実行
+### Requirement: Test execution without network
 
-ユニットテストとプロパティベーステストは、外部ネットワークアクセスや
-シークレット（環境変数）なしで常時実行できなければならない（MUST）
-（依存取得済みの環境における話であり、初回の依存ダウンロードは対象外）。
+Unit tests and property-based tests MUST always be runnable without external network access or
+secrets (environment variables)
+(this refers to an environment where dependencies are already fetched; the first dependency download
+is not covered).
 
-#### Scenario: オフラインでのテスト実行
+#### Scenario: Running tests offline
 
-- **WHEN** Cloudflare の接続情報（環境変数）が無い環境でテストタスクを実行する
-- **THEN** すべてのユニットテスト・プロパティベーステストが実行され、統合テスト相当のものは存在しないか自動でスキップされる
+- **WHEN** the test task runs in an environment without Cloudflare connection information (environment variables)
+- **THEN** all unit tests and property-based tests run, and anything equivalent to integration tests either does not exist or is skipped automatically

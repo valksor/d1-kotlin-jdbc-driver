@@ -2,116 +2,114 @@
 
 ## Purpose
 
-`PreparedStatement` の外部挙動 — プレースホルダ付き SQL へのパラメータバインドの規則、
-実行 API、パラメータの保持と再利用、バッチ実行（リクエスト分割・非原子的）— を定義する。
+Defines the external behavior of `PreparedStatement` - the rules for binding parameters to SQL with
+placeholders, the execution APIs, retention and reuse of parameters, and batch execution (split into
+requests, non-atomic).
 
 ## ADDED Requirements
 
-### Requirement: プレースホルダとパラメータバインド
+### Requirement: Placeholders and parameter binding
 
-接続はプレースホルダ `?` を含む SQL から準備済み文を生成できなければならない（MUST）。
-準備済み文は 1 始まりのパラメータ番号で文字列・整数（int / long）・実数（double / float）・
-真偽値・NULL をバインドでき（MUST）、実行時にはバインド値を SQL 文とともに
-D1 へパラメータとして送信しなければならない（MUST）。バインド値を SQL 文字列へ
-埋め込む方式で送信してはならない（MUST NOT）。パラメータ番号が範囲外
-（0 以下、またはプレースホルダ数超）の場合は例外を投げなければならない（MUST）。
-汎用バインド（`setObject`）は上記の型と null を受け付け、対応しない型には
-例外を投げなければならない（MUST）。
+A connection MUST be able to create a prepared statement from SQL containing the placeholder `?`.
+A prepared statement MUST be able to bind strings, integers (int / long), reals (double / float),
+booleans, and NULL by 1-based parameter number, and at execution it MUST send the bind values to D1
+as parameters together with the SQL statement. Bind values MUST NOT be sent by embedding them into
+the SQL string. An out-of-range parameter number (0 or less, or greater than the number of
+placeholders) MUST throw an exception.
+Generic binding (`setObject`) MUST accept the types above and null, and throw an exception for
+unsupported types.
 
-#### Scenario: バインド付き実行
+#### Scenario: Execution with bindings
 
-- **WHEN** `SELECT * FROM t WHERE id = ? AND name = ?` に 1 番へ整数 5、2 番へ文字列 `太郎` をバインドしてクエリ実行する
-- **THEN** D1 へは SQL 文とパラメータ列 `[5, "太郎"]` が送信され、SQL 文字列に値は埋め込まれない
+- **WHEN** a query is executed on `SELECT * FROM t WHERE id = ? AND name = ?` with the integer 5 bound to number 1 and the string `Taro` bound to number 2
+- **THEN** the SQL statement and the parameter list `[5, "Taro"]` are sent to D1, and no values are embedded in the SQL string
 
-#### Scenario: NULL のバインド
+#### Scenario: Binding NULL
 
-- **WHEN** `INSERT INTO t (name) VALUES (?)` の 1 番へ NULL をバインドして更新実行する
-- **THEN** パラメータとして null が送信される
+- **WHEN** NULL is bound to number 1 of `INSERT INTO t (name) VALUES (?)` and it is executed as an update
+- **THEN** null is sent as the parameter
 
-#### Scenario: 範囲外のパラメータ番号
+#### Scenario: Out-of-range parameter number
 
-- **WHEN** プレースホルダが 1 つの SQL でパラメータ番号 2 へバインドする
-- **THEN** 例外が投げられる
+- **WHEN** binding to parameter number 2 on SQL with one placeholder
+- **THEN** an exception is thrown
 
-### Requirement: 未設定パラメータの実行拒否
+### Requirement: Refusing execution with unset parameters
 
-すべてのプレースホルダにパラメータが設定されるまで、準備済み文を実行しては
-ならない（MUST NOT）。未設定のまま実行が要求された場合は、D1 へリクエストを
-送信せずに例外を投げなければならない（MUST）。
+A prepared statement MUST NOT be executed until parameters are set for all placeholders. When
+execution is requested with a parameter unset, an exception MUST be thrown without sending a request
+to D1.
 
-#### Scenario: 未設定のまま実行
+#### Scenario: Executing while unset
 
-- **WHEN** プレースホルダ 2 つの SQL に 1 番だけバインドして実行する
-- **THEN** 例外が投げられ、HTTP リクエストは送信されない
+- **WHEN** SQL with 2 placeholders is executed with only number 1 bound
+- **THEN** an exception is thrown and no HTTP request is sent
 
-### Requirement: パラメータの保持とクリア
+### Requirement: Retaining and clearing parameters
 
-バインド済みパラメータは実行後も保持され、同じ準備済み文の再実行で再利用
-できなければならない（MUST）。パラメータのクリア（`clearParameters`）後は
-すべてのプレースホルダが未設定に戻らなければならない（MUST）。同じ番号への
-再バインドは前の値を置き換えなければならない（MUST）。
+Bound parameters MUST be retained after execution and be reusable when the same prepared statement
+is executed again. After clearing parameters (`clearParameters`), all placeholders MUST return to
+unset. Re-binding the same number MUST replace the previous value.
 
-#### Scenario: 再実行での再利用
+#### Scenario: Reuse on re-execution
 
-- **WHEN** バインドして実行した準備済み文を、バインドし直さずにもう一度実行する
-- **THEN** 2 回目も同じパラメータが送信される
+- **WHEN** a prepared statement that was bound and executed is executed again without re-binding
+- **THEN** the same parameters are sent the second time
 
-#### Scenario: クリア後の実行
+#### Scenario: Execution after clearing
 
-- **WHEN** クリアの後にバインドせず実行する
-- **THEN** 例外が投げられる
+- **WHEN** execution happens after clearing without binding
+- **THEN** an exception is thrown
 
-### Requirement: 準備済み文の実行 API
+### Requirement: Execution APIs of prepared statements
 
-準備済み文は引数なしの実行 API（`executeQuery()` / `executeUpdate()` / `execute()`）で
-準備時の SQL を実行しなければならず（MUST）、その戻り値・結果集合・更新件数の
-挙動は `jdbc-statement-resultset` の各要件に従わなければならない（MUST）。
-SQL 文字列を引数に取る実行 API を準備済み文に対して呼んだ場合は例外を
-投げなければならない（MUST）（JDBC の契約）。
+A prepared statement MUST execute the SQL given at preparation with the no-argument execution APIs
+(`executeQuery()` / `executeUpdate()` / `execute()`), and the behavior of their return values, result
+sets, and update counts MUST follow the requirements of `jdbc-statement-resultset`.
+Calling an execution API that takes an SQL string argument on a prepared statement MUST throw an
+exception (the JDBC contract).
 
-#### Scenario: SQL 引数付き実行の拒否
+#### Scenario: Rejecting execution with an SQL argument
 
-- **WHEN** 準備済み文に対して SQL 文字列を渡すクエリ実行 API を呼ぶ
-- **THEN** 例外が投げられる
+- **WHEN** the query execution API that takes an SQL string is called on a prepared statement
+- **THEN** an exception is thrown
 
-### Requirement: パラメータメタデータの申告
+### Requirement: Reporting parameter metadata
 
-準備済み文はパラメータメタデータ（`getParameterMetaData`）を返さなければならず（MUST）、
-未サポート例外を投げてはならない（MUST NOT）（JetBrains IDE がグリッド編集の Submit
-準備中に呼びうるため）。パラメータ数はプレースホルダの個数を返さなければならない（MUST）。
-D1 はパラメータの型情報を提供しないため、型に関する問い合わせは JDBC が「不明」を
-表すために定めた値を返さなければならない（MUST）。範囲外のパラメータ番号への
-問い合わせは例外を投げなければならない（MUST）。
+A prepared statement MUST return parameter metadata (`getParameterMetaData`) and MUST NOT throw an
+unsupported exception (because JetBrains IDEs may call it while preparing a grid editing Submit).
+The parameter count MUST be the number of placeholders.
+D1 provides no parameter type information, so type queries MUST return the values that JDBC defines
+to mean "unknown". A query for an out-of-range parameter number MUST throw an exception.
 
-#### Scenario: 個数と不明の申告
+#### Scenario: Reporting the count and unknowns
 
-- **WHEN** プレースホルダ 2 つの準備済み文のパラメータメタデータを取得する
-- **THEN** パラメータ数 2 が返り、型・NULL 許容の問い合わせは「不明」を表す値を返し、例外は投げられない
+- **WHEN** the parameter metadata of a prepared statement with 2 placeholders is obtained
+- **THEN** parameter count 2 is returned, type and nullability queries return values that mean "unknown", and no exception is thrown
 
-### Requirement: 準備済み文のバッチ実行
+### Requirement: Batch execution of prepared statements
 
-準備済み文のバッチ（引数なしの `addBatch()`）は、その時点のバインド値一式を
-バッチ項目として記録しなければならない（MUST）。バッチ実行（`executeBatch()`）は
-記録された項目を記録順に実行し、項目ごとの更新件数を同じ順序の配列で
-返さなければならない（MUST）。D1 API はパラメータ付き SQL の複数文送信を
-受け付けないため、各項目は個別のリクエストとして送信される — したがって
-バッチ全体は原子的ではなく（先行項目の効果は後続の失敗でも取り消されない）、
-途中の項目が失敗した場合は、成功済み項目の更新件数を保持した
-`BatchUpdateException` を投げなければならない（MUST）。バッチ実行後・
-バッチクリア（`clearBatch()`）後は、記録済み項目が空にならなければならない（MUST）。
-空のバッチの実行は空配列を返さなければならない（MUST）。
+A prepared statement batch (the no-argument `addBatch()`) MUST record the full set of bind values at
+that moment as a batch item. Batch execution (`executeBatch()`) MUST execute the recorded items in
+recorded order and return the update count of each item in an array in the same order.
+The D1 API does not accept sending multiple statements with parameterized SQL, so each item is sent
+as a separate request - therefore the batch as a whole is not atomic (the effects of earlier items
+are not undone by a later failure), and when an item in the middle fails, a `BatchUpdateException`
+holding the update counts of the successful items MUST be thrown. After batch execution and after
+batch clear (`clearBatch()`), the recorded items MUST be empty.
+Executing an empty batch MUST return an empty array.
 
-#### Scenario: バッチの実行
+#### Scenario: Executing a batch
 
-- **WHEN** INSERT の準備済み文に 3 組のパラメータを addBatch し、executeBatch する
-- **THEN** 3 件のリクエストが記録順に送信され、長さ 3 の更新件数配列が返る
+- **WHEN** 3 sets of parameters are added with addBatch to a prepared INSERT and executeBatch is called
+- **THEN** 3 requests are sent in recorded order, and an update count array of length 3 is returned
 
-#### Scenario: 途中の項目の失敗
+#### Scenario: Failure of an item in the middle
 
-- **WHEN** 3 項目のバッチで 2 項目めが制約違反になる状態で executeBatch する
-- **THEN** `BatchUpdateException` が投げられ、1 項目めの効果は取り消されない
+- **WHEN** executeBatch runs on a 3-item batch in which the 2nd item violates a constraint
+- **THEN** `BatchUpdateException` is thrown, and the effect of the 1st item is not undone
 
-#### Scenario: 空のバッチ
+#### Scenario: Empty batch
 
-- **WHEN** 項目を追加せずに executeBatch する
-- **THEN** 空の配列が返り、リクエストは送信されない
+- **WHEN** executeBatch is called without adding any items
+- **THEN** an empty array is returned and no request is sent

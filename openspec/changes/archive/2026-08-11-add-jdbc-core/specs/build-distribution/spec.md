@@ -1,39 +1,41 @@
 ## ADDED Requirements
 
-### Requirement: ServiceLoader 登録ファイルの同梱
+### Requirement: Bundling the ServiceLoader registration file
 
-配布物（shaded JAR）は `META-INF/services/java.sql.Driver` を含み、その内容が
-本ドライバーの `java.sql.Driver` 実装クラスの完全修飾名でなければならない（MUST）。
-shaded JAR の生成（relocation・マージ処理）によってこのファイルが失われたり、
-relocate によってクラス名が実体と食い違ったりしてはならない（MUST NOT）。
+The distributable (shaded JAR) MUST contain `META-INF/services/java.sql.Driver`, and its content
+MUST be the fully qualified name of this driver's `java.sql.Driver` implementation class.
+Shaded JAR generation (relocation and merging) MUST NOT lose this file, and relocation MUST NOT make
+the class name disagree with the actual class.
 
-#### Scenario: JAR 内の登録ファイル
+#### Scenario: Registration file in the JAR
 
-- **WHEN** shaded JAR を生成し `META-INF/services/java.sql.Driver` の内容を確認する
-- **THEN** ファイルが存在し、記載された完全修飾名のクラスが同じ JAR 内に存在する
+- **WHEN** the shaded JAR is built and the content of `META-INF/services/java.sql.Driver` is checked
+- **THEN** the file exists, and the class with the listed fully qualified name exists in the same JAR
 
-#### Scenario: JAR からのドライバー発見
+#### Scenario: Discovering the driver from the JAR
 
-- **WHEN** shaded JAR のみを classpath に置き、ServiceLoader で `java.sql.Driver` を列挙する
-- **THEN** 本ドライバーが 1 件発見される
+- **WHEN** only the shaded JAR is on the classpath and `java.sql.Driver` is enumerated with ServiceLoader
+- **THEN** exactly 1 instance of this driver is discovered
 
 ## MODIFIED Requirements
 
-### Requirement: ネットワーク不要のテスト実行
+### Requirement: Test execution without network
 
-ユニットテストとプロパティベーステストは、外部ネットワークアクセスや
-シークレット（環境変数）なしで常時実行できなければならない（MUST）
-（依存取得済みの環境における話であり、初回の依存ダウンロードは対象外）。
-実 D1 に接続する統合テストは、接続情報の環境変数（`CLOUDFLARE_API_TOKEN`）の
-有無によって自動的に有効・無効が切り替わらなければならない（MUST）。
-環境変数が無い環境で統合テストが失敗してビルドを赤にしてはならない（MUST NOT）。
+Unit tests and property-based tests MUST always be runnable without external network access or
+secrets (environment variables)
+(this refers to an environment where dependencies are already fetched; the first dependency download
+is not covered).
+Integration tests that connect to a real D1 MUST be enabled and disabled automatically according to
+the presence of the connection information environment variable (`CLOUDFLARE_API_TOKEN`).
+Integration tests MUST NOT fail and turn the build red in an environment without the environment
+variable.
 
-#### Scenario: オフラインでのテスト実行
+#### Scenario: Running tests offline
 
-- **WHEN** Cloudflare の接続情報（環境変数）が無い環境でテストタスクを実行する
-- **THEN** すべてのユニットテスト・プロパティベーステストが実行され、統合テストはスキップされてタスクは成功する
+- **WHEN** the test task runs in an environment without Cloudflare connection information (environment variables)
+- **THEN** all unit tests and property-based tests run, integration tests are skipped, and the task succeeds
 
-#### Scenario: 接続情報がある環境でのテスト実行
+#### Scenario: Running tests with connection information
 
-- **WHEN** Cloudflare の接続情報が設定された環境でテストタスクを実行する
-- **THEN** 統合テストも実行される
+- **WHEN** the test task runs in an environment where Cloudflare connection information is set
+- **THEN** the integration tests also run

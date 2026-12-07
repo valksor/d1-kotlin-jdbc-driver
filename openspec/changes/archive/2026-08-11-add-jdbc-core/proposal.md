@@ -1,81 +1,93 @@
-# Change B: JDBC 縦一本（Driver / Connection / Statement / ResultSet）
+# Change B: One vertical JDBC slice (Driver / Connection / Statement / ResultSet)
 
 ## Why
 
-change A で `internal/` 層（Json / D1HttpClient / SqlClassifier）が揃ったが、
-まだ `java.sql.*` の型を 1 つも公開していないため「JDBC ドライバー」としては動かない。
-本 change で Driver → Connection → Statement → ResultSet の**縦一本**を通し、
-実 D1 への `SELECT` が JDBC API 経由で成功する状態（PLAN.md §3 change B の完了ゲート）にする。
-あわせて、以降のすべての機能の入口となる **JDBC URL 仕様（PLAN.md §4）を design.md に転記して
-レビュー可能な形にする**。URL 仕様は一度公開すると後方互換の縛りが生じるため、
-実装が広がる前のこの地点でレビューを受ける。
+Change A completed the `internal/` layer (Json / D1HttpClient / SqlClassifier), but not a single
+`java.sql.*` type is exposed yet, so it does not work as a "JDBC driver".
+This change builds **one vertical slice** through Driver → Connection → Statement → ResultSet, so
+that a `SELECT` against a real D1 succeeds through the JDBC API (completion gate of change B in
+PLAN.md §3).
+It also **transcribes the JDBC URL specification (PLAN.md §4), the entry point to every later
+feature, into design.md so that it can be reviewed**. Once published, a URL specification imposes
+backward compatibility, so it is reviewed at this point, before the implementation spreads.
 
 ## What Changes
 
-- **JDBC URL の受理と接続情報の解決**
-  - `jdbc:cloudflare:d1://<database_id>` のパースと検証（PLAN.md §4-1/§4-2/§4-6）。
-    他人宛 URL は `acceptsURL()` = false / `connect()` = null、自分宛だが不正なら SQLException
-  - user 欄 = account_id / password 欄 = API トークン。Properties キー
-    （`accountId` / `apiToken`）による等価経路と優先順位を design.md で確定（PLAN.md §4-3）
-  - `baseUrl` は Properties 限定で注入可能（URL クエリでは不可。PLAN.md §4-5）
-  - 未知の Properties キー・URL クエリパラメータはエラー（タイポの静かな無視を防ぐ）
-  - database_id の UUID 形式検証は接続時に実施
-- **ServiceLoader によるドライバー登録**（`META-INF/services/java.sql.Driver`）。
-  static 初期化での `DriverManager.registerDriver` ハックは行わない（PLAN.md §5）
-- **Connection の最小実装**: `createStatement()` / `close()` / `isClosed()` /
-  `isValid()`（`SELECT 1` を実送信。PLAN.md §4-6）/ 読み取り専用・オートコミット等の
-  問い合わせ系。トランザクション制御の扱いは design.md で決定しレビューを受ける
-- **Statement / ResultSet の最小実装**: `executeQuery()` / `executeUpdate()` / `execute()`、
-  順方向カーソル、列名・列インデックス両方でのアクセス、D1 の JSON 値から
-  JDBC 型（`getString` / `getInt` / `getLong` / `getDouble` / `getBoolean` / `getObject` 等）への
-  マッピングと `wasNull()`。`ResultSetMetaData` は列名・列数を返す最小実装のみ
-- **未実装メソッドの委譲**: JDBC の全メソッドを `SQLFeatureNotSupportedException` で返す
-  デフォルト実装を用意し、`by` 委譲でサポート済みメソッドだけ override（PLAN.md §5）
-- **D1ClientException 系 → SQLException 系への変換**（change A の design D5 が
-  change B の責務と定めたもの）。PLAN.md §4-6 の対応表（形式不正 = 08001 /
-  認証失敗 = 28000 / SQL 構文エラー = 42000 / リトライ枯渇 = 08006 / 未実装 = 0A000）に従う
-- **統合テスト**の導入: `CLOUDFLARE_API_TOKEN` の有無による Kotest `enabledIf` ゲート、
-  実 DB `d1-jdbc-driver-test`、`it_` プレフィックスのテーブルと teardown（PLAN.md §6-3）
-- design.md での洗い出し（実装はしない）: 将来のクエリパラメータ候補（PLAN.md §4-4）、
-  参考実装との URL 非互換を明記（PLAN.md §4-7）
+- **Accepting JDBC URLs and resolving connection information**
+  - Parsing and validation of `jdbc:cloudflare:d1://<database_id>` (PLAN.md §4-1/§4-2/§4-6).
+    For URLs meant for another driver, `acceptsURL()` = false / `connect()` = null; for URLs meant
+    for this driver but invalid, SQLException
+  - user field = account_id / password field = API token. The equivalent path through Properties
+    keys (`accountId` / `apiToken`) and the precedence are settled in design.md (PLAN.md §4-3)
+  - `baseUrl` can be injected through Properties only (not through the URL query. PLAN.md §4-5)
+  - Unknown Properties keys and URL query parameters are errors (to prevent typos from being
+    silently ignored)
+  - The UUID format of database_id is validated at connection time
+- **Driver registration through ServiceLoader** (`META-INF/services/java.sql.Driver`).
+  No `DriverManager.registerDriver` hack in static initialization (PLAN.md §5)
+- **Minimal Connection implementation**: `createStatement()` / `close()` / `isClosed()` /
+  `isValid()` (actually sends `SELECT 1`. PLAN.md §4-6) / queries such as read-only and auto-commit.
+  The handling of transaction control is decided in design.md and reviewed
+- **Minimal Statement / ResultSet implementation**: `executeQuery()` / `executeUpdate()` /
+  `execute()`, a forward-only cursor, access by both column name and column index, mapping from D1
+  JSON values to JDBC types (`getString` / `getInt` / `getLong` / `getDouble` / `getBoolean` /
+  `getObject`, etc.), and `wasNull()`. `ResultSetMetaData` is only a minimal implementation that
+  returns column names and column count
+- **Delegation of unimplemented methods**: provide default implementations in which every JDBC
+  method returns `SQLFeatureNotSupportedException`, and override only the supported methods using
+  `by` delegation (PLAN.md §5)
+- **Conversion from the D1ClientException family to the SQLException family** (which design D5 of
+  change A assigned to change B). Follows the mapping table in PLAN.md §4-6 (invalid format = 08001 /
+  authentication failure = 28000 / SQL syntax error = 42000 / retry exhaustion = 08006 /
+  unimplemented = 0A000)
+- Introduction of **integration tests**: a Kotest `enabledIf` gate on the presence of
+  `CLOUDFLARE_API_TOKEN`, the real DB `d1-jdbc-driver-test`, and tables with the `it_` prefix with
+  teardown (PLAN.md §6-3)
+- Enumerated in design.md (not implemented): candidate future query parameters (PLAN.md §4-4), and
+  an explicit statement of URL incompatibility with the reference implementations (PLAN.md §4-7)
 
-### Non-goals（スコープ外）
+### Non-goals (out of scope)
 
-- `DatabaseMetaData` 系（`getTables` / `getColumns` / `getImportedKeys` / `getDriverName` 等）→ change C
-- `PreparedStatement` / バッチ実行 / `getGeneratedKeys()` → change C
-- PRAGMA 横取り・内部テーブル（`_cf_*` / `sqlite_*`）除外・`PRAGMA table_info` キャッシュ → change C
-- CI（GitHub Actions）・README 整備・DataGrip での目視確認 → change C
-- D1 の `/raw` エンドポイント・Sessions API・URL クエリパラメータの実装（PLAN.md §4-4 は洗い出しのみ）
-- `Statement` のスクロール可能／更新可能 ResultSet、フェッチサイズ制御、タイムアウト設定
+- The `DatabaseMetaData` family (`getTables` / `getColumns` / `getImportedKeys` / `getDriverName`, etc.) → change C
+- `PreparedStatement` / batch execution / `getGeneratedKeys()` → change C
+- PRAGMA interception, exclusion of internal tables (`_cf_*` / `sqlite_*`), `PRAGMA table_info` cache → change C
+- CI (GitHub Actions), README, visual verification in DataGrip → change C
+- The D1 `/raw` endpoint, the Sessions API, implementation of URL query parameters (PLAN.md §4-4 is only enumerated)
+- Scrollable or updatable ResultSets, fetch size control, and timeout settings on `Statement`
 
 ## Capabilities
 
 ### New Capabilities
 
-- `jdbc-driver-connection`: JDBC URL の受理・パース・検証、認証情報と `baseUrl` の解決規則、
-  ServiceLoader によるドライバー登録、Connection のライフサイクルと `isValid()` の挙動
-- `jdbc-statement-resultset`: `Statement` の実行 API（クエリ／更新／汎用）と `ResultSet` の
-  カーソル・列アクセス・型マッピング・`wasNull()`、`ResultSetMetaData` の最小挙動
-- `jdbc-error-mapping`: `D1ClientException` 系および D1 API の `errors[]` から
-  `SQLException` サブクラス + SQLState への変換規則、未実装メソッドの
-  `SQLFeatureNotSupportedException`、シークレットを含まないメッセージ
+- `jdbc-driver-connection`: accepting, parsing, and validating JDBC URLs, resolution rules for
+  credentials and `baseUrl`, driver registration through ServiceLoader, the Connection lifecycle and
+  the behavior of `isValid()`
+- `jdbc-statement-resultset`: the execution API of `Statement` (query / update / generic) and the
+  `ResultSet` cursor, column access, type mapping, and `wasNull()`, plus minimal behavior of
+  `ResultSetMetaData`
+- `jdbc-error-mapping`: rules for converting the `D1ClientException` family and the `errors[]` of
+  the D1 API into `SQLException` subclasses + SQLState, `SQLFeatureNotSupportedException` for
+  unimplemented methods, and messages that contain no secrets
 
 ### Modified Capabilities
 
-- `build-distribution`: 配布 JAR に `META-INF/services/java.sql.Driver` が含まれ shadowJar 後も
-  失われないこと（新規要件）。および「ネットワーク不要のテスト実行」要件を、統合テストが
-  実在する前提（環境変数の有無で自動ゲート）に合わせて更新
+- `build-distribution`: the distribution JAR contains `META-INF/services/java.sql.Driver` and it is
+  not lost after shadowJar (new requirement). Also updates the requirement "Test execution without
+  network" to match the premise that integration tests now exist (gated automatically on the
+  presence of environment variables)
 
 ## Impact
 
-- 新規ファイル: `src/main/kotlin/dev/thinkami/d1jdbc/` 配下に `D1Driver.kt` / `D1Connection.kt` /
-  `D1Statement.kt` / `D1ResultSet.kt` / `D1ResultSetMetaData.kt`、
-  `internal/` に URL パーサ・未実装メソッド委譲の基盤・例外変換、
+- New files: `D1Driver.kt` / `D1Connection.kt` / `D1Statement.kt` / `D1ResultSet.kt` /
+  `D1ResultSetMetaData.kt` under `src/main/kotlin/dev/thinkami/d1jdbc/`; the URL parser, the
+  foundation for delegating unimplemented methods, and exception conversion in `internal/`;
   `src/main/resources/META-INF/services/java.sql.Driver`
-- 新規テスト: MockWebServer による Driver/Connection/Statement/ResultSet の事例テスト、
-  URL パースの PBT、`src/test/.../integration/` の統合テスト（enabledIf ゲート）
-- 既存コードへの影響: `internal/` 層の API は原則そのまま利用する。JDBC 層に必要な情報が
-  不足する場合のみ最小限の追加を行う（change A の spec を壊す変更はしない）
-- 依存関係: 追加なし（ランタイムは kotlin-stdlib のみを維持。`java.sql` は JDK 同梱）
-- シークレット: 統合テストが `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` /
-  `CLOUDFLARE_D1_DATABASE_ID` を参照する。値はコード・ログ・アサーションメッセージに出さない
+- New tests: example tests for Driver/Connection/Statement/ResultSet with MockWebServer, PBT for URL
+  parsing, and integration tests in `src/test/.../integration/` (enabledIf gate)
+- Impact on existing code: the `internal/` layer API is used as is in principle. Only minimal
+  additions are made when information the JDBC layer needs is missing (no changes that break the
+  change A specs)
+- Dependencies: none added (kotlin-stdlib remains the only runtime dependency. `java.sql` ships with
+  the JDK)
+- Secrets: the integration tests read `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` /
+  `CLOUDFLARE_D1_DATABASE_ID`. Their values do not appear in code, logs, or assertion messages

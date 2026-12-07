@@ -1,250 +1,245 @@
 ## Purpose
 
-JDBC ドライバーの入口 — JDBC URL の受理・パース・検証、接続情報（account_id / API トークン /
-接続先ベース URL）の解決規則、ドライバー登録の方法、および接続オブジェクトの
-ライフサイクルと有効性確認の挙動を定義する。
+Defines the entry point of the JDBC driver - accepting, parsing, and validating JDBC URLs, the
+resolution rules for connection information (account_id / API token / base URL to connect to), how
+the driver is registered, and the behavior of the lifecycle and validity check of connection objects.
 
 ## ADDED Requirements
 
-### Requirement: ドライバーの登録と発見
+### Requirement: Driver registration and discovery
 
-利用者は明示的なクラスロード（`Class.forName`）なしに本ドライバーを使えなければならない
-（MUST）。そのためドライバーは、配布物に含む `META-INF/services/java.sql.Driver` によって
-ServiceLoader から発見・生成され、かつ自身のクラス初期化時に
-`DriverManager.registerDriver` によって登録されなければならない（MUST）。
+Users MUST be able to use the driver without explicit class loading (`Class.forName`). To that end,
+the driver MUST be discovered and instantiated by ServiceLoader through the
+`META-INF/services/java.sql.Driver` included in the distributable, and MUST register itself with
+`DriverManager.registerDriver` during its own class initialization.
 
-この 2 つは同じ登録機構の両輪である。`DriverManager` は ServiceLoader で見つけた
-ドライバーを生成するだけで登録は行わないため、いずれか一方だけでは
-`DriverManager` から発見されない。ドライバー実装クラスは公開（public）かつ
-引数なしで生成可能でなければならない（MUST）。同じクラスが複数回登録されては
-ならない（MUST NOT）。
+These two are both halves of the same registration mechanism. `DriverManager` only instantiates
+drivers found by ServiceLoader and does not register them, so with either one alone the driver is
+not discovered by `DriverManager`. The driver implementation class MUST be public and constructible
+without arguments. The same class MUST NOT be registered more than once.
 
-#### Scenario: DriverManager 経由の取得
+#### Scenario: Retrieval through DriverManager
 
-- **WHEN** ドライバーを classpath に置き、`DriverManager.getDriver("jdbc:cloudflare:d1://<UUID>")` を呼ぶ
-- **THEN** 明示的なクラスロードなしに本ドライバーが返る
+- **WHEN** the driver is on the classpath and `DriverManager.getDriver("jdbc:cloudflare:d1://<UUID>")` is called
+- **THEN** this driver is returned without explicit class loading
 
-#### Scenario: DriverManager 経由の接続
+#### Scenario: Connection through DriverManager
 
-- **WHEN** `DriverManager.getConnection(url, account_id, APIトークン)` を呼ぶ
-- **THEN** 明示的なクラスロードなしに接続が得られる
+- **WHEN** `DriverManager.getConnection(url, account_id, API token)` is called
+- **THEN** a connection is obtained without explicit class loading
 
-#### Scenario: 重複登録の防止
+#### Scenario: Preventing duplicate registration
 
-- **WHEN** ドライバーが読み込まれた状態で `DriverManager.getDrivers()` を列挙する
-- **THEN** 本ドライバーの登録は 1 件だけである
+- **WHEN** `DriverManager.getDrivers()` is enumerated with the driver loaded
+- **THEN** there is only 1 registration of this driver
 
-### Requirement: 自ドライバー宛 URL の判定
+### Requirement: Detecting URLs meant for this driver
 
-ドライバーは URL が `jdbc:cloudflare:d1:` で始まる場合にのみ、自分宛の URL として
-受理しなければならない（MUST）。それ以外の URL に対しては受理判定を false とし、
-接続要求に対しては例外を投げずに「接続なし」を返さなければならない（MUST）
-（JDBC の契約。PLAN.md §4-6）。URL が null の場合は受理判定を false としなければ
-ならない（MUST）。サブプロトコルの照合は大文字小文字を区別しない（MUST）。
+The driver MUST accept a URL as meant for itself only when it starts with `jdbc:cloudflare:d1:`.
+For any other URL, the acceptance check MUST return false, and a connection request MUST return
+"no connection" without throwing (the JDBC contract. PLAN.md §4-6). When the URL is null, the
+acceptance check MUST return false. Subprotocol matching MUST be case-insensitive.
 
-#### Scenario: 他ドライバー宛の URL
+#### Scenario: URL for another driver
 
-- **WHEN** `jdbc:postgresql://localhost/db` で受理判定と接続要求を行う
-- **THEN** 受理判定は false を返し、接続要求は例外を投げずに接続なし（null）を返す
+- **WHEN** the acceptance check and a connection request are made with `jdbc:postgresql://localhost/db`
+- **THEN** the acceptance check returns false, and the connection request returns no connection (null) without throwing
 
-#### Scenario: 自分宛の URL
+#### Scenario: URL for this driver
 
-- **WHEN** `jdbc:cloudflare:d1://<正しい UUID>` で受理判定を行う
-- **THEN** 受理判定は true を返す
+- **WHEN** the acceptance check is made with `jdbc:cloudflare:d1://<valid UUID>`
+- **THEN** the acceptance check returns true
 
-#### Scenario: 大文字小文字の違い
+#### Scenario: Case differences
 
-- **WHEN** `JDBC:CLOUDFLARE:D1://<正しい UUID>` で受理判定を行う
-- **THEN** 受理判定は true を返す
+- **WHEN** the acceptance check is made with `JDBC:CLOUDFLARE:D1://<valid UUID>`
+- **THEN** the acceptance check returns true
 
-### Requirement: URL からの database_id の取り出しと検証
+### Requirement: Extracting and validating database_id from the URL
 
-URL のホスト部（`jdbc:cloudflare:d1://` の直後）は database_id でなければならず（MUST）、
-ドライバーは接続時にそれが UUID 形式であることを検証しなければならない（MUST）。
-account_id を URL に含める形式は受理してはならない（MUST NOT）。database_id が
-空、または UUID 形式でない場合は、接続時に URL 形式の誤りと分かる例外を投げなければ
-ならない（MUST）（PLAN.md §4-2・§4-6）。URL 末尾のスラッシュのみのパス
-（`jdbc:cloudflare:d1://<UUID>/`）は許容してよいが、それ以外のパス要素は
-エラーとしなければならない（MUST）。API トークンを URL に含める形式を
-提供してはならない（MUST NOT）（PLAN.md §4-3）。
+The host part of the URL (immediately after `jdbc:cloudflare:d1://`) MUST be the database_id, and
+the driver MUST validate at connection time that it is in UUID format.
+A format that includes account_id in the URL MUST NOT be accepted. When database_id is empty or not
+in UUID format, an exception that identifies a URL format error MUST be thrown at connection time
+(PLAN.md §4-2 and §4-6). A path consisting only of a trailing slash
+(`jdbc:cloudflare:d1://<UUID>/`) may be allowed, but any other path element MUST be an error.
+A format that includes the API token in the URL MUST NOT be provided (PLAN.md §4-3).
 
-#### Scenario: 正しい database_id
+#### Scenario: Valid database_id
 
-- **WHEN** `jdbc:cloudflare:d1://3f1a2b4c-5d6e-4f70-8a91-b2c3d4e5f607` で接続する
-- **THEN** その値が database_id として使われ、URL 形式に関する例外は発生しない
+- **WHEN** connecting with `jdbc:cloudflare:d1://3f1a2b4c-5d6e-4f70-8a91-b2c3d4e5f607`
+- **THEN** that value is used as database_id, and no exception about the URL format occurs
 
-#### Scenario: UUID でない database_id
+#### Scenario: database_id that is not a UUID
 
-- **WHEN** `jdbc:cloudflare:d1://not-a-uuid` で接続する
-- **THEN** 接続は失敗し、URL 形式の誤りであることが分かる例外が投げられる（ネットワーク送信は行われない）
+- **WHEN** connecting with `jdbc:cloudflare:d1://not-a-uuid`
+- **THEN** the connection fails, and an exception identifying a URL format error is thrown (nothing is sent over the network)
 
-#### Scenario: database_id が空
+#### Scenario: Empty database_id
 
-- **WHEN** `jdbc:cloudflare:d1://` で接続する
-- **THEN** 接続は失敗し、database_id が指定されていないことが分かる例外が投げられる
+- **WHEN** connecting with `jdbc:cloudflare:d1://`
+- **THEN** the connection fails, and an exception identifying that database_id was not specified is thrown
 
-#### Scenario: 想定外のパス要素
+#### Scenario: Unexpected path element
 
-- **WHEN** `jdbc:cloudflare:d1://<UUID>/extra` で接続する
-- **THEN** 接続は失敗し、URL 形式の誤りであることが分かる例外が投げられる
+- **WHEN** connecting with `jdbc:cloudflare:d1://<UUID>/extra`
+- **THEN** the connection fails, and an exception identifying a URL format error is thrown
 
-### Requirement: 認証情報の解決
+### Requirement: Resolving credentials
 
-ドライバーは account_id を接続プロパティの `user` から、API トークンを `password` から
-取得しなければならない（MUST）（DataGrip のユーザー名・パスワード欄と対応させるため。
-PLAN.md §4-3）。プログラム利用向けに `accountId` / `apiToken` プロパティによる
-等価な経路を提供しなければならない（MUST）。同じ情報が両方の経路で与えられ、かつ
-値が異なる場合は、いずれかを黙って採用せず接続を拒否しなければならない（MUST）。
-account_id または API トークンが解決できない場合は、どちらが不足しているかが分かる
-例外を投げなければならない（MUST）。
+The driver MUST obtain account_id from the `user` connection property and the API token from
+`password` (to correspond to DataGrip's user name and password fields. PLAN.md §4-3). For
+programmatic use, an equivalent path through the `accountId` / `apiToken` properties MUST be
+provided. When the same information is given through both paths with different values, the
+connection MUST be refused rather than silently adopting either one.
+When account_id or the API token cannot be resolved, an exception that identifies which one is
+missing MUST be thrown.
 
-#### Scenario: user / password による接続
+#### Scenario: Connecting with user / password
 
-- **WHEN** `user` に account_id、`password` に API トークンを与えて接続する
-- **THEN** その account_id と API トークンが D1 API 呼び出しに使われる
+- **WHEN** connecting with account_id in `user` and the API token in `password`
+- **THEN** that account_id and API token are used for D1 API calls
 
-#### Scenario: accountId / apiToken による接続
+#### Scenario: Connecting with accountId / apiToken
 
-- **WHEN** `user` / `password` を与えず、`accountId` / `apiToken` プロパティのみを与えて接続する
-- **THEN** 接続はそれらの値で行われる
+- **WHEN** connecting with only the `accountId` / `apiToken` properties, without `user` / `password`
+- **THEN** the connection is made with those values
 
-#### Scenario: 両経路で値が矛盾する
+#### Scenario: Conflicting values between the two paths
 
-- **WHEN** `user` と `accountId` に異なる値を与えて接続する
-- **THEN** 接続は失敗し、値が矛盾していることが分かる例外が投げられる
+- **WHEN** connecting with different values for `user` and `accountId`
+- **THEN** the connection fails, and an exception identifying that the values conflict is thrown
 
-#### Scenario: API トークンの欠落
+#### Scenario: Missing API token
 
-- **WHEN** account_id のみを与え、API トークンを与えずに接続する
-- **THEN** 接続は失敗し、API トークンが不足していることが分かる例外が投げられる（例外メッセージに account_id 以外の秘密は含まれない）
+- **WHEN** connecting with only account_id and no API token
+- **THEN** the connection fails, and an exception identifying that the API token is missing is thrown (the exception message contains no secrets other than account_id)
 
-### Requirement: 接続先ベース URL の注入
+### Requirement: Injecting the base URL
 
-接続先ベース URL は接続プロパティ `baseUrl` によってのみ上書き可能でなければならず（MUST）、
-省略時は `https://api.cloudflare.com` でなければならない（MUST）。JDBC URL の
-クエリパラメータやパスによるベース URL の指定を受理してはならない（MUST NOT）
-（細工された URL によりトークンの送信先が差し替えられる攻撃面を作らないため。PLAN.md §4-5）。
+The base URL to connect to MUST be overridable only through the `baseUrl` connection property, and
+MUST be `https://api.cloudflare.com` when omitted. Specifying the base URL through query parameters
+or the path of the JDBC URL MUST NOT be accepted
+(to avoid creating an attack surface where a crafted URL redirects where the token is sent. PLAN.md §4-5).
 
-#### Scenario: プロパティによる差し替え
+#### Scenario: Override through a property
 
-- **WHEN** `baseUrl` にモックサーバーの URL を与えて接続し、クエリを実行する
-- **THEN** すべての HTTP リクエストがそのモックサーバーへ送信される
+- **WHEN** connecting with a mock server URL in `baseUrl` and executing a query
+- **THEN** all HTTP requests are sent to that mock server
 
-#### Scenario: URL クエリによる差し替えの拒否
+#### Scenario: Rejecting override through the URL query
 
-- **WHEN** `jdbc:cloudflare:d1://<UUID>?baseUrl=https://evil.example` で接続する
-- **THEN** 接続は失敗し、`https://evil.example` へのリクエストは送信されない
+- **WHEN** connecting with `jdbc:cloudflare:d1://<UUID>?baseUrl=https://evil.example`
+- **THEN** the connection fails, and no request is sent to `https://evil.example`
 
-### Requirement: 未知の接続設定の拒否
+### Requirement: Rejecting unknown connection settings
 
-ドライバーは、認識できない接続プロパティのキー、および JDBC URL のクエリパラメータを
-受理してはならない（MUST NOT）。いずれの場合も、問題のキー名を含む例外を投げなければ
-ならない（MUST）（設定のタイポが静かに無視されるのを防ぐため。PLAN.md §4-6）。
-本 change ではクエリパラメータを 1 つも定義しないため、クエリ文字列を伴う URL は
-すべてエラーとなる（PLAN.md §4-4）。
+The driver MUST NOT accept unrecognized connection property keys or JDBC URL query parameters.
+In either case, an exception containing the offending key name MUST be thrown (to prevent typos in
+settings from being silently ignored. PLAN.md §4-6).
+This change defines no query parameters, so every URL with a query string is an error
+(PLAN.md §4-4).
 
-#### Scenario: タイポしたプロパティキー
+#### Scenario: Misspelled property key
 
-- **WHEN** `baseURL`（綴り違い）プロパティを与えて接続する
-- **THEN** 接続は失敗し、例外メッセージに認識できないキー名 `baseURL` が含まれる
+- **WHEN** connecting with a `baseURL` (misspelled) property
+- **THEN** the connection fails, and the exception message contains the unrecognized key name `baseURL`
 
-#### Scenario: クエリパラメータ付き URL
+#### Scenario: URL with a query parameter
 
-- **WHEN** `jdbc:cloudflare:d1://<UUID>?retries=5` で接続する
-- **THEN** 接続は失敗し、例外メッセージに認識できないパラメータ名 `retries` が含まれる
+- **WHEN** connecting with `jdbc:cloudflare:d1://<UUID>?retries=5`
+- **THEN** the connection fails, and the exception message contains the unrecognized parameter name `retries`
 
-### Requirement: 接続確立時の挙動
+### Requirement: Behavior when establishing a connection
 
-接続の確立は URL と接続情報の形式検証のみで完了しなければならず、ネットワーク到達性や
-トークンの正当性を確認するための HTTP リクエストを送信してはならない（MUST NOT）。
-これにより「URL・設定の誤り」と「トークン・ネットワークの問題」が別の操作
-（接続確立と有効性確認）で切り分けられる（PLAN.md §4-6）。
+Establishing a connection MUST complete with only format validation of the URL and connection
+information, and MUST NOT send HTTP requests to check network reachability or the validity of the
+token.
+This separates "URL or settings mistakes" from "token or network problems" into different operations
+(connection establishment and validity check) (PLAN.md §4-6).
 
-#### Scenario: 形式が正しければ接続は成功する
+#### Scenario: The connection succeeds if the format is correct
 
-- **WHEN** 到達できないベース URL を与え、形式的に正しい URL と接続情報で接続する
-- **THEN** 接続の確立自体は成功し、HTTP リクエストは 1 件も送信されない
+- **WHEN** connecting with an unreachable base URL and a formally correct URL and connection information
+- **THEN** establishing the connection itself succeeds, and no HTTP request at all is sent
 
-### Requirement: 接続の有効性確認
+### Requirement: Connection validity check
 
-接続の有効性確認は `SELECT 1` を D1 へ実際に送信し、成功した場合にのみ有効
-（true）を返さなければならない（MUST）（PLAN.md §4-6）。閉じた接続に対しては
-false を返さなければならない（MUST）。タイムアウト引数が負の場合は例外を
-投げなければならない（MUST）。認証やネットワークの失敗によって例外を
-投げてはならず（MUST NOT）、false を返さなければならない（MUST）。
+The connection validity check MUST actually send `SELECT 1` to D1 and return valid (true) only when
+it succeeds (PLAN.md §4-6). For a closed connection it MUST return false. When the timeout argument
+is negative, it MUST throw an exception. It MUST NOT throw because of authentication or network
+failures, and MUST return false instead.
 
-#### Scenario: 有効な接続
+#### Scenario: Valid connection
 
-- **WHEN** D1 が成功レスポンスを返す状態で有効性確認を行う
-- **THEN** `SELECT 1` が送信され、true が返る
+- **WHEN** the validity check runs while D1 returns a success response
+- **THEN** `SELECT 1` is sent and true is returned
 
-#### Scenario: 認証失敗
+#### Scenario: Authentication failure
 
-- **WHEN** D1 が認証エラーを返す状態で有効性確認を行う
-- **THEN** false が返り、例外は投げられない
+- **WHEN** the validity check runs while D1 returns an authentication error
+- **THEN** false is returned and no exception is thrown
 
-#### Scenario: 閉じた接続
+#### Scenario: Closed connection
 
-- **WHEN** 接続を閉じたあとに有効性確認を行う
-- **THEN** false が返る
+- **WHEN** the validity check runs after the connection is closed
+- **THEN** false is returned
 
-#### Scenario: 負のタイムアウト
+#### Scenario: Negative timeout
 
-- **WHEN** タイムアウトに -1 を指定して有効性確認を行う
-- **THEN** 例外が投げられる
+- **WHEN** the validity check runs with a timeout of -1
+- **THEN** an exception is thrown
 
-### Requirement: 接続のライフサイクル
+### Requirement: Connection lifecycle
 
-接続を閉じる操作は冪等でなければならない（MUST）。閉じた接続に対する文の生成など
-リソースを必要とする操作は例外を投げなければならない（MUST）。接続を閉じたとき、
-その接続から生成された未クローズの文と結果集合も閉じられなければならない（MUST）。
+Closing a connection MUST be idempotent. Operations that need resources, such as creating a
+statement on a closed connection, MUST throw an exception. When a connection is closed, the unclosed
+statements and result sets created from it MUST also be closed.
 
-#### Scenario: 二重クローズ
+#### Scenario: Double close
 
-- **WHEN** 接続を 2 回閉じる
-- **THEN** 2 回目も例外を投げず、以後の閉鎖状態の問い合わせは true を返す
+- **WHEN** a connection is closed twice
+- **THEN** the second close does not throw either, and subsequent queries of the closed state return true
 
-#### Scenario: 閉じた接続からの文生成
+#### Scenario: Creating a statement from a closed connection
 
-- **WHEN** 閉じた接続から文を生成しようとする
-- **THEN** 例外が投げられる
+- **WHEN** creating a statement from a closed connection is attempted
+- **THEN** an exception is thrown
 
-#### Scenario: 接続クローズによる連鎖クローズ
+#### Scenario: Cascading close on connection close
 
-- **WHEN** 文と結果集合を開いたまま接続を閉じる
-- **THEN** その文と結果集合も閉鎖状態になる
+- **WHEN** a connection is closed while a statement and a result set are open
+- **THEN** that statement and result set are also in the closed state
 
-### Requirement: トランザクション制御の扱い
+### Requirement: Handling of transaction control
 
-D1 の HTTP クエリ API は複数リクエストにまたがるトランザクションを提供しないため、
-接続は常に自動コミット（autoCommit = true）でなければならない（MUST）。
-自動コミットの無効化要求は、成功したように見せかけてはならず（MUST NOT）、
-未サポートを表す例外を投げなければならない（MUST）。自動コミットを true に
-設定する要求は無操作として成功しなければならない（MUST）。明示的なコミット・
-ロールバック要求は未サポートを表す例外を投げなければならない（MUST）。
+The D1 HTTP query API does not provide transactions spanning multiple requests, so a connection MUST
+always be auto-commit (autoCommit = true).
+A request to disable auto-commit MUST NOT pretend to succeed, and MUST throw an exception that
+signals it is unsupported. A request to set auto-commit to true MUST succeed as a no-op. Explicit
+commit and rollback requests MUST throw an exception that signals they are unsupported.
 
-#### Scenario: 自動コミットの問い合わせ
+#### Scenario: Querying auto-commit
 
-- **WHEN** 接続の自動コミット設定を問い合わせる
-- **THEN** true が返る
+- **WHEN** the auto-commit setting of a connection is queried
+- **THEN** true is returned
 
-#### Scenario: 自動コミットの無効化
+#### Scenario: Disabling auto-commit
 
-- **WHEN** 自動コミットを false に設定しようとする
-- **THEN** 未サポートを表す例外が投げられ、設定は true のまま変わらない
+- **WHEN** setting auto-commit to false is attempted
+- **THEN** an exception signaling it is unsupported is thrown, and the setting remains true
 
-#### Scenario: 明示的なコミット
+#### Scenario: Explicit commit
 
-- **WHEN** コミットまたはロールバックを要求する
-- **THEN** 未サポートを表す例外が投げられる
+- **WHEN** a commit or rollback is requested
+- **THEN** an exception signaling it is unsupported is thrown
 
-### Requirement: ドライバーの自己申告
+### Requirement: Driver self-reporting
 
-ドライバーはメジャー／マイナーバージョンを返さなければならず（MUST）、
-JDBC 準拠（`jdbcCompliant()`）は false を返さなければならない（MUST）
-（完全準拠のための試験を通していないため）。
+The driver MUST return its major and minor versions, and JDBC compliance (`jdbcCompliant()`) MUST
+return false (because it has not passed the tests for full compliance).
 
-#### Scenario: 準拠申告
+#### Scenario: Compliance report
 
-- **WHEN** ドライバーの JDBC 準拠を問い合わせる
-- **THEN** false が返る
+- **WHEN** the driver's JDBC compliance is queried
+- **THEN** false is returned
