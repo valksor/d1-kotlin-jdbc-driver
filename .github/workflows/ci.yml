@@ -7,6 +7,7 @@ on:
   push:
     branches: ['**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,6 +39,14 @@ jobs:
       # shadowJar は relocation とサービス登録の検証タスクを finalizedBy で従える。
       - name: Shaded JAR and distribution checks
         run: ./gradlew shadowJar
+
+      - name: Upload DataGrip driver JAR
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: d1-kotlin-jdbc-driver
+          path: build/libs/*-all.jar
+          if-no-files-found: error
 
       - name: Upload test reports
         if: always()
