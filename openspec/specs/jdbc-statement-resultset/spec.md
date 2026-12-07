@@ -1,378 +1,386 @@
-# jdbc-statement-resultset スペック
+# jdbc-statement-resultset Specification
 
 ## Purpose
 
-JDBC の文（Statement）実行と結果集合（ResultSet）の外部挙動 — 実行 API の戻り値、
-カーソルの進み方、列アクセスの方法、D1 が返す JSON 値から JDBC の型への変換規則、
-NULL の扱い、結果集合メタデータ — を定義する。
+Defines the external behavior of JDBC statement (Statement) execution and result sets (ResultSet):
+return values of the execution APIs, cursor movement, column access, the rules for converting JSON
+values returned by D1 to JDBC types, NULL handling, and result set metadata.
 
 ## Requirements
 
-### Requirement: クエリの実行
+### Requirement: Query execution
 
-文はクエリ実行 API（`executeQuery`）に渡された SQL を D1 へ送信し、返された行を
-順方向の結果集合として返さなければならない（MUST）。行が 0 件でも結果集合を
-返さなければならず（MUST）、null を返してはならない（MUST NOT）。
-D1 がエラーを返した場合は結果集合を返さず例外を投げなければならない（MUST）
-（例外の種別は `jdbc-error-mapping` に従う）。
+A statement MUST send the SQL passed to the query execution API (`executeQuery`) to D1 and return
+the returned rows as a forward-only result set. Even with 0 rows, a result set
+MUST be returned,
+and null MUST NOT be returned.
+When D1 returns an error, an exception MUST be thrown instead of returning a result set
+(the exception type follows `jdbc-error-mapping`).
 
-#### Scenario: 行のある SELECT
+#### Scenario: SELECT with rows
 
-- **WHEN** D1 が 2 行を返す状態で `SELECT id, name FROM t` をクエリ実行する
-- **THEN** 2 行を順に読み出せる結果集合が返る
+- **WHEN** `SELECT id, name FROM t` is executed as a query while D1 returns 2 rows
+- **THEN** a result set from which the 2 rows can be read in order is returned
 
-#### Scenario: 行のない SELECT
+#### Scenario: SELECT with no rows
 
-- **WHEN** D1 が 0 行を返す状態でクエリ実行する
-- **THEN** 空の結果集合が返り、最初のカーソル前進は false を返す
+- **WHEN** a query is executed while D1 returns 0 rows
+- **THEN** an empty result set is returned, and the first cursor advance returns false
 
-### Requirement: 更新文の実行
+### Requirement: Update statement execution
 
-文は更新実行 API（`executeUpdate`）に渡された SQL を D1 へ送信し、D1 が返す
-変更行数（`meta.changes`）を戻り値としなければならない（MUST）。D1 が変更行数を
-返さなかった場合は 0 を返さなければならない（MUST）。
+A statement MUST send the SQL passed to the update execution API (`executeUpdate`) to D1 and return
+the changed row count reported by D1 (`meta.changes`). When D1 reports no changed row count,
+0 MUST be returned.
 
-#### Scenario: INSERT の実行
+#### Scenario: Executing an INSERT
 
-- **WHEN** D1 が `meta.changes = 1` を返す状態で `INSERT INTO t VALUES (1)` を更新実行する
-- **THEN** 戻り値は 1 になる
+- **WHEN** `INSERT INTO t VALUES (1)` is executed as an update while D1 returns `meta.changes = 1`
+- **THEN** the return value is 1
 
-#### Scenario: 変更行数が返らない文
+#### Scenario: Statement with no changed row count
 
-- **WHEN** D1 が `meta` に変更行数を含めない状態で DDL を更新実行する
-- **THEN** 戻り値は 0 になり、例外は投げられない
+- **WHEN** DDL is executed as an update while D1 includes no changed row count in `meta`
+- **THEN** the return value is 0 and no exception is thrown
 
-### Requirement: 汎用実行と結果の取り出し
+### Requirement: Generic execution and retrieving results
 
-文は汎用実行 API（`execute`）で SQL を実行し、結果集合が得られる場合に true を、
-そうでない場合に false を返さなければならない（MUST）。true を返した場合、
-結果集合取得 API は結果集合を、更新件数取得 API は -1 を返さなければならない（MUST）。
-false を返した場合、結果集合取得 API は null を、更新件数取得 API は変更行数を
-返さなければならない（MUST）。D1 は 1 リクエストにつき 1 つの結果しか返さないため、
-次の結果への移動要求は常に false を返し、現在の結果集合を閉じなければならない（MUST）。
+A statement executes SQL with the generic execution API (`execute`), and MUST return true when a
+result set is obtained and false otherwise. When it returned true,
+the result set accessor MUST return the result set and the update count accessor -1.
+When it returned false, the result set accessor returns null and the update count accessor
+MUST return the changed row count. D1 returns only one result per request, so
+a request to move to the next result MUST always return false and close the current result set.
 
-#### Scenario: SELECT の汎用実行
+#### Scenario: Generic execution of SELECT
 
-- **WHEN** `SELECT 1` を汎用実行する
-- **THEN** true が返り、結果集合取得 API は結果集合を、更新件数取得 API は -1 を返す
+- **WHEN** `SELECT 1` is executed generically
+- **THEN** true is returned, the result set accessor returns a result set, and the update count accessor returns -1
 
-#### Scenario: UPDATE の汎用実行
+#### Scenario: Generic execution of UPDATE
 
-- **WHEN** D1 が `meta.changes = 3` を返す状態で `UPDATE t SET a = 1` を汎用実行する
-- **THEN** false が返り、更新件数取得 API は 3 を、結果集合取得 API は null を返す
+- **WHEN** `UPDATE t SET a = 1` is executed generically while D1 returns `meta.changes = 3`
+- **THEN** false is returned, the update count accessor returns 3, and the result set accessor returns null
 
-#### Scenario: 次の結果への移動
+#### Scenario: Moving to the next result
 
-- **WHEN** 汎用実行のあとに次の結果への移動を要求する
-- **THEN** false が返り、直前の結果集合は閉鎖状態になる
+- **WHEN** a move to the next result is requested after generic execution
+- **THEN** false is returned and the previous result set is closed
 
-### Requirement: 結果集合のカーソル
+### Requirement: Result set cursor
 
-結果集合のカーソルは順方向のみに進み（MUST）、生成直後は最初の行の手前に
-位置していなければならない（MUST）。前進要求は次の行があれば true、
-末尾に達していれば false を返さなければならない（MUST）。行の手前・末尾の後で
-列を取得しようとした場合は例外を投げなければならない（MUST）。
+The result set cursor moves forward only (MUST), and right after creation it
+MUST be positioned before the first row.
+An advance request MUST return true when there is a next row and false
+when the end has been reached. Reading a column before the first row or after the last
+MUST throw an exception.
 
-#### Scenario: 全行の走査
+#### Scenario: Scanning all rows
 
-- **WHEN** 2 行の結果集合に対して前進を 3 回要求する
-- **THEN** 1 回目と 2 回目は true、3 回目は false を返す
+- **WHEN** an advance is requested 3 times on a 2-row result set
+- **THEN** the first and second return true and the third returns false
 
-#### Scenario: 前進前の列アクセス
+#### Scenario: Column access before advancing
 
-- **WHEN** 前進を一度も要求せずに列を取得しようとする
-- **THEN** 例外が投げられる
+- **WHEN** a column is read without requesting any advance
+- **THEN** an exception is thrown
 
-### Requirement: 列の指定方法
+### Requirement: Identifying columns
 
-結果集合の列は 1 始まりの列番号で指定できなければならない（MUST）。
-列番号が範囲外の場合は例外を投げなければならない（MUST）。列名による指定も
-できなければならず（MUST）、列名の照合は大文字小文字を区別してはならない
-（MUST NOT）。存在しない列名を指定した場合は、その名前を含む例外を
-投げなければならない（MUST）。同名の列が複数ある場合は最も小さい列番号の列を
-指すものとする（MUST）。列の順序は D1 が返した行データ上の順序を保たなければ
-ならない（MUST）。
+Result set columns MUST be addressable by 1-based column number.
+An out-of-range column number MUST throw an exception. Columns MUST also be
+addressable by name, and column name matching
+MUST NOT be
+case-sensitive. A column name that does not exist
+MUST throw an exception containing that name.
+When several columns share a name, it refers to the one with the smallest column number (MUST).
+Column order MUST preserve the order in the row data
+returned by D1.
 
-#### Scenario: 列番号によるアクセス
+#### Scenario: Access by column number
 
-- **WHEN** `SELECT id, name FROM t` の結果で列番号 1 と 2 を取得する
-- **THEN** それぞれ `id` と `name` の値が返る
+- **WHEN** column numbers 1 and 2 are read from the result of `SELECT id, name FROM t`
+- **THEN** the values of `id` and `name` are returned respectively
 
-#### Scenario: 大文字小文字違いの列名
+#### Scenario: Column name with different case
 
-- **WHEN** 列名 `name` の結果に対して `NAME` で値を取得する
-- **THEN** `name` 列の値が返る
+- **WHEN** a value is read with `NAME` from a result with column name `name`
+- **THEN** the value of the `name` column is returned
 
-#### Scenario: 範囲外の列番号
+#### Scenario: Out-of-range column number
 
-- **WHEN** 2 列の結果に対して列番号 3 を取得する
-- **THEN** 例外が投げられる
+- **WHEN** column number 3 is read from a 2-column result
+- **THEN** an exception is thrown
 
-#### Scenario: 存在しない列名
+#### Scenario: Nonexistent column name
 
-- **WHEN** 存在しない列名 `missing` で値を取得する
-- **THEN** 例外が投げられ、メッセージに `missing` が含まれる
+- **WHEN** a value is read with the nonexistent column name `missing`
+- **THEN** an exception is thrown and its message contains `missing`
 
-### Requirement: 値の型変換
+### Requirement: Value type conversion
 
-結果集合は D1 が返した JSON 値を、要求された JDBC の型へ次のとおり変換しなければ
-ならない（MUST）。
+A result set MUST convert the JSON values returned by D1 to the requested JDBC type
+as follows.
 
-- 文字列取得: 文字列はそのまま、整数・実数・真偽値はその十進／論理表記の文字列
-- 整数取得（int / long）: 整数はその値、実数は小数部を切り捨てた値、
-  数値として解釈できる文字列はその値。対象の型で表現できない大きさの場合は例外
-- 実数取得（double / float）: 整数・実数はその値、数値として解釈できる文字列はその値
-- 真偽値取得: 数値は 0 を false、それ以外を true。文字列は `true` / `1` を true、
-  `false` / `0` / 空文字を false（大文字小文字を区別しない）とし、それ以外は例外
-- 汎用取得（`getObject`）: 整数は Long、実数は Double、文字列は String、
-  真偽値は Boolean、NULL は null
+- String getters: strings as is; integers, reals and booleans as their decimal or logical string form
+- Integer getters (int / long): integers as is; reals with the fractional part truncated;
+  strings that parse as numbers as their value. An exception when the magnitude does not fit the target type
+- Real getters (double / float): integers and reals as is; strings that parse as numbers as their value
+- Boolean getter: numbers are false for 0 and true otherwise. Strings are true for `true` / `1`,
+  false for `false` / `0` / the empty string (case-insensitive), and an exception otherwise
+- Generic getter (`getObject`): integers as Long, reals as Double, strings as String,
+  booleans as Boolean, NULL as null
 
-数値として解釈できない文字列を数値として取得しようとした場合は例外を投げなければ
-ならない（MUST）。JSON の配列・オブジェクトが値として現れた列の取得は、
-未サポートであることが分かる例外を投げなければならない（MUST）
-（BLOB 等の対応は本 change の対象外）。
+Reading a string that does not parse as a number as a number
+MUST throw an exception. Reading a column whose value is a JSON array or object
+MUST throw an exception that identifies it as unsupported
+(support for BLOB etc. is out of scope for this change).
 
-#### Scenario: 整数値の各種取得
+#### Scenario: Various reads of an integer value
 
-- **WHEN** 値 `42` の列を整数取得・実数取得・文字列取得する
-- **THEN** それぞれ 42、42.0、`"42"` が返る
+- **WHEN** a column with value `42` is read as an integer, a real and a string
+- **THEN** 42, 42.0 and `"42"` are returned respectively
 
-#### Scenario: 実数の整数取得
+#### Scenario: Integer read of a real
 
-- **WHEN** 値 `3.9` の列を整数取得する
-- **THEN** 3 が返る
+- **WHEN** a column with value `3.9` is read as an integer
+- **THEN** 3 is returned
 
-#### Scenario: 数値でない文字列の整数取得
+#### Scenario: Integer read of a non-numeric string
 
-- **WHEN** 値 `"abc"` の列を整数取得する
-- **THEN** 例外が投げられる
+- **WHEN** a column with value `"abc"` is read as an integer
+- **THEN** an exception is thrown
 
-#### Scenario: 汎用取得の型
+#### Scenario: Types from the generic getter
 
-- **WHEN** 整数・実数・文字列・NULL の列を汎用取得する
-- **THEN** それぞれ Long、Double、String、null が返る
+- **WHEN** integer, real, string and NULL columns are read with the generic getter
+- **THEN** Long, Double, String and null are returned respectively
 
-#### Scenario: 配列値の取得
+#### Scenario: Reading an array value
 
-- **WHEN** 値が JSON 配列である列を取得する
-- **THEN** 未サポートであることが分かる例外が投げられる
+- **WHEN** a column whose value is a JSON array is read
+- **THEN** an exception that identifies it as unsupported is thrown
 
-### Requirement: NULL の扱い
+### Requirement: NULL handling
 
-SQL の NULL を取得したとき、オブジェクトを返す取得 API は null を、プリミティブを
-返す取得 API は 0 / false 等のゼロ値を返さなければならない（MUST）。直前の列取得が
-NULL だったかどうかを問い合わせる API は、その結果を正しく返さなければならない（MUST）。
-この問い合わせ結果は列取得のたびに更新されなければならない（MUST）。
+When reading SQL NULL, getters that return objects MUST return null, and getters that return
+primitives return zero values such as 0 / false. The API that asks whether
+the last column read was NULL MUST report that correctly.
+Its result MUST be updated on every column read.
 
-#### Scenario: NULL 列の取得
+#### Scenario: Reading a NULL column
 
-- **WHEN** NULL の列を文字列取得し、続けて NULL 判定を問い合わせる
-- **THEN** null が返り、NULL 判定は true を返す
+- **WHEN** a NULL column is read as a string and then the NULL check is queried
+- **THEN** null is returned and the NULL check returns true
 
-#### Scenario: NULL 判定の更新
+#### Scenario: Updating the NULL check
 
-- **WHEN** NULL の列を取得したあとに非 NULL の列を取得し、NULL 判定を問い合わせる
-- **THEN** NULL 判定は false を返す
+- **WHEN** a non-NULL column is read after a NULL column and then the NULL check is queried
+- **THEN** the NULL check returns false
 
-### Requirement: 結果集合メタデータ
+### Requirement: Result set metadata
 
-結果集合は、列数と各列の名前・ラベルを返すメタデータを提供しなければならない（MUST）。
-列番号は 1 始まりで、範囲外の指定は例外を投げなければならない（MUST）。
+A result set MUST provide metadata that returns the column count and each column's name and label.
+Column numbers are 1-based, and an out-of-range number MUST throw an exception.
 
-#### Scenario: 列数と列名
+#### Scenario: Column count and names
 
-- **WHEN** `SELECT id, name FROM t` の結果のメタデータを取得する
-- **THEN** 列数 2、列番号 1 の名前が `id`、列番号 2 の名前が `name` になる
+- **WHEN** metadata is obtained for the result of `SELECT id, name FROM t`
+- **THEN** the column count is 2, column 1 is named `id`, and column 2 is named `name`
 
-### Requirement: 文と結果集合のライフサイクル
+### Requirement: Statement and result set lifecycle
 
-文を閉じる操作は冪等でなければならず（MUST）、文を閉じたとき、その文が開いていた
-結果集合も閉じられなければならない（MUST）。1 つの文で新たな実行を行ったとき、
-直前の結果集合は閉じられなければならない（MUST）。閉じた文での実行、および
-閉じた結果集合での列アクセスは例外を投げなければならない（MUST）。
+Closing a statement MUST be idempotent, and when a statement is closed, the result set it had open
+MUST also be closed. When a new execution happens on a statement,
+the previous result set MUST be closed. Execution on a closed statement and
+column access on a closed result set MUST throw an exception.
 
-#### Scenario: 文クローズによる結果集合のクローズ
+#### Scenario: Closing a statement closes its result set
 
-- **WHEN** 結果集合を開いたまま文を閉じる
-- **THEN** その結果集合は閉鎖状態になり、以後の列アクセスは例外を投げる
+- **WHEN** a statement is closed while its result set is open
+- **THEN** the result set is closed, and later column access throws
 
-#### Scenario: 再実行による結果集合の入れ替え
+#### Scenario: Re-execution replaces the result set
 
-- **WHEN** 同じ文で 2 回続けてクエリ実行する
-- **THEN** 1 回目の結果集合は閉鎖状態になり、2 回目の結果集合が利用できる
+- **WHEN** a query is executed twice in a row on the same statement
+- **THEN** the first result set is closed and the second one is usable
 
-#### Scenario: 閉じた文での実行
+#### Scenario: Execution on a closed statement
 
-- **WHEN** 閉じた文でクエリ実行する
-- **THEN** 例外が投げられる
+- **WHEN** a query is executed on a closed statement
+- **THEN** an exception is thrown
 
-### Requirement: 文のバッチ実行
+### Requirement: Statement batch execution
 
-文はバッチ API（`addBatch(sql)` / `clearBatch()` / `executeBatch()`）を提供しなければ
-ならない（MUST）。バッチ実行は記録された SQL 群を 1 つの複数文リクエストとして
-D1 へ送信し、文ごとの更新件数を記録順の配列で返さなければならない（MUST）
-（D1 の複数文 1 リクエストは文ごとに結果を返す。PLAN.md §7 実測）。
-D1 の複数文リクエストは原子的（途中失敗で先行文もロールバック）であるため、
-いずれかの文が失敗した場合はバッチ内のどの文の効果も残らず、
-`BatchUpdateException` を投げなければならない（MUST）。D1 はどの文で失敗したかの
-インデックスを返さないため、例外の更新件数配列で特定位置の成否を捏造しては
-ならない（MUST NOT）。バッチ実行後・バッチクリア後は記録済み SQL が空に
-ならなければならない（MUST）。空のバッチの実行は空配列を返し、リクエストを
-送信してはならない（MUST NOT）。
+A statement MUST provide the batch API (`addBatch(sql)` / `clearBatch()` /
+`executeBatch()`).
+Batch execution sends the recorded SQL statements to D1 as a single multi-statement
+request, and MUST return the update count of each statement in an array in the order recorded
+(a single multi-statement D1 request returns a result per statement; measured, PLAN.md §7).
+A multi-statement D1 request is atomic (a failure partway rolls back earlier statements too),
+so when any statement fails, no effect of any statement in the batch remains, and
+`BatchUpdateException` MUST be thrown. D1 does not return the index of the failed statement,
+so the update count array of the exception MUST NOT fabricate success or failure
+for specific positions.
+After batch execution and after clearing the batch, the recorded SQL
+MUST be empty. Executing an empty batch returns an empty array and
+MUST NOT send a
+request.
 
-#### Scenario: 複数文の一括実行
+#### Scenario: Executing multiple statements at once
 
-- **WHEN** INSERT を 3 文 addBatch し、executeBatch する
-- **THEN** 1 件の複数文リクエストが送信され、長さ 3 の更新件数配列が文の順で返る
+- **WHEN** 3 INSERT statements are added with addBatch and executeBatch is called
+- **THEN** one multi-statement request is sent and an update count array of length 3 is returned in statement order
 
-#### Scenario: 途中の文の失敗
+#### Scenario: Failure of a statement partway
 
-- **WHEN** 2 文めが制約違反になる 3 文のバッチを executeBatch する
-- **THEN** `BatchUpdateException` が投げられ、1 文めを含むどの文の効果も残らない
+- **WHEN** executeBatch is called on a 3-statement batch whose second statement violates a constraint
+- **THEN** `BatchUpdateException` is thrown and no effect of any statement, including the first, remains
 
-#### Scenario: 空のバッチ
+#### Scenario: Empty batch
 
-- **WHEN** SQL を追加せずに executeBatch する
-- **THEN** 空の配列が返り、リクエストは送信されない
+- **WHEN** executeBatch is called without adding SQL
+- **THEN** an empty array is returned and no request is sent
 
-### Requirement: 生成キーの取得
+### Requirement: Retrieving generated keys
 
-更新実行が生成キーの返却を要求された場合（`RETURN_GENERATED_KEYS`）、文は
-D1 が返す `meta.last_row_id` を 1 行 1 列の結果集合として生成キー取得 API
-（`getGeneratedKeys()`）から返さなければならない（MUST）（PLAN.md §5 の観点 7）。
-生成キーの返却を要求しなかった実行、および `last_row_id` が得られなかった実行の
-後は、空の結果集合を返さなければならない（MUST）。null を返してはならない
-（MUST NOT）。
+When an update execution requested generated keys (`RETURN_GENERATED_KEYS`), the statement
+MUST return the `meta.last_row_id` reported by D1 from the generated key API
+(`getGeneratedKeys()`) as a result set of 1 row and 1 column (PLAN.md §5, point 7).
+After an execution that did not request generated keys, or one where `last_row_id`
+was not obtained, an empty result set MUST be returned. null
+MUST NOT be
+returned.
 
-#### Scenario: INSERT 後の生成キー
+#### Scenario: Generated key after INSERT
 
-- **WHEN** D1 が `meta.last_row_id = 42` を返す状態で、生成キー返却を要求して INSERT を実行し、生成キーを取得する
-- **THEN** 1 行の結果集合が返り、その値は 42 になる
+- **WHEN** an INSERT is executed requesting generated keys while D1 returns `meta.last_row_id = 42`, and the generated keys are retrieved
+- **THEN** a 1-row result set is returned with the value 42
 
-#### Scenario: 要求なしの実行後
+#### Scenario: After execution without a request
 
-- **WHEN** 生成キー返却を要求せずに更新実行し、生成キーを取得する
-- **THEN** 空の結果集合が返る
+- **WHEN** an update is executed without requesting generated keys and the generated keys are retrieved
+- **THEN** an empty result set is returned
 
-### Requirement: D1 非対応 PRAGMA への静的応答
+### Requirement: Static responses for PRAGMAs unsupported by D1
 
-JetBrains IDE のイントロスペクションが発行する、D1 が受け付けない PRAGMA 文
-（`journal_mode` 等）に対して、文は例外にせず、SQLite としてもっともらしい
-静的な結果を返さなければならない（MUST）（PLAN.md §5 の観点 2）。静的応答の
-対象とする PRAGMA は D1 へ送信してはならない（MUST NOT）。静的応答の対象外で
-D1 が受け付ける PRAGMA（`table_info` / `foreign_key_list` 等）は、通常の文として
-D1 へ送信しなければならない（MUST）。
+For PRAGMA statements issued by JetBrains IDE introspection that D1 does not accept
+(`journal_mode` etc.), the statement MUST return a static result that is plausible for SQLite
+instead of throwing (PLAN.md §5, point 2). PRAGMAs that get a static
+response MUST NOT be sent to D1. PRAGMAs outside the static response set that
+D1 accepts (`table_info` / `foreign_key_list` etc.) MUST be sent to D1
+as ordinary statements.
 
-#### Scenario: 非対応 PRAGMA の実行
+#### Scenario: Executing an unsupported PRAGMA
 
-- **WHEN** D1 が受け付けない `PRAGMA journal_mode` をクエリ実行する
-- **THEN** 静的な 1 行の結果集合が返り、HTTP リクエストは送信されない
+- **WHEN** `PRAGMA journal_mode`, which D1 does not accept, is executed as a query
+- **THEN** a static 1-row result set is returned and no HTTP request is sent
 
-#### Scenario: 対応 PRAGMA の通過
+#### Scenario: Passing through a supported PRAGMA
 
-- **WHEN** `PRAGMA table_info('users')` をクエリ実行する
-- **THEN** その PRAGMA は D1 へ送信され、結果がそのまま返る
+- **WHEN** `PRAGMA table_info('users')` is executed as a query
+- **THEN** the PRAGMA is sent to D1 and the result is returned as is
 
-### Requirement: 文の実行設定
+### Requirement: Statement execution settings
 
-文は実行の設定（最大行数・クエリタイムアウト・取得件数・取得方向・値の最大長・
-文の使い回し・エスケープ処理・完了時クローズ）と、その問い合わせに対して
-未サポート例外を投げてはならない（MUST NOT）。
+For execution settings (max rows, query timeout, fetch size, fetch direction, max field size,
+statement pooling, escape processing, close on completion) and their queries, a statement
+MUST NOT throw an unsupported-feature exception.
 
-結果を変える設定は実際に効かせなければならない（MUST）。
+Settings that change results MUST actually take effect.
 
-- **最大行数**: 0 なら制限なし。正の値なら、返す結果集合の行数がその値を
-  超えてはならない（MUST NOT）。D1 が常に全行を返すことを理由に無視してはならない
-- **クエリタイムアウト**: 0 なら既定。正の値なら、その秒数を 1 リクエストの
-  制限時間として実際に使わなければならない（MUST）
+- **Max rows**: 0 means no limit. With a positive value, the number of rows in the returned result set
+  MUST NOT exceed it. It must not be ignored on the grounds that D1 always returns all rows
+- **Query timeout**: 0 means the default. A positive value MUST actually be used as the time limit,
+  in seconds, for one request
 
-結果を変えない助言的な設定（取得件数・文の使い回し）は、受け取って問い合わせに
-答えればよい。実際の挙動と異なる設定（前方向以外の取得方向、値の切り詰め）は
-成功させず例外を投げなければならない（MUST）。負の値は例外を投げなければならない（MUST）。
+Advisory settings that do not change results (fetch size, statement pooling) only need to be accepted
+and reported when queried. Settings that differ from actual behavior (a fetch direction other than
+forward, value truncation) MUST throw an exception instead of succeeding. Negative values MUST throw an exception.
 
-文は自身が作る結果集合の種別・並行性・カーソル保持として、前方向・読み取り専用・
-コミット時クローズを申告しなければならない（MUST）。
+A statement MUST report forward-only, read-only and close-at-commit as the type, concurrency
+and cursor holdability of the result sets it creates.
 
-#### Scenario: 最大行数が効く
+#### Scenario: Max rows takes effect
 
-- **WHEN** 最大行数に 2 を設定し、D1 が 3 行を返す状態でクエリ実行する
-- **THEN** 読み出せる行は 2 行までになる
+- **WHEN** max rows is set to 2 and a query is executed while D1 returns 3 rows
+- **THEN** at most 2 rows can be read
 
-#### Scenario: 助言的な設定
+#### Scenario: Advisory settings
 
-- **WHEN** 取得件数を設定してから問い合わせる
-- **THEN** 設定した値が返り、例外は投げられない
+- **WHEN** the fetch size is set and then queried
+- **THEN** the value that was set is returned and no exception is thrown
 
-#### Scenario: 実際と異なる設定の拒否
+#### Scenario: Rejecting a setting that differs from reality
 
-- **WHEN** 取得方向に前方向以外を設定しようとする
-- **THEN** 例外が投げられる
+- **WHEN** setting a fetch direction other than forward is attempted
+- **THEN** an exception is thrown
 
-### Requirement: 結果集合のカーソル位置の問い合わせ
+### Requirement: Result set cursor position queries
 
-結果集合は、現在のカーソル位置に関する問い合わせ（現在行の番号、最初の行の手前か、
-最後の行の後か、最初の行か、最後の行か）と、種別・並行性・カーソル保持の申告に対して
-未サポート例外を投げてはならない（MUST NOT）。JetBrains IDE は結果グリッドの描画中に
-これらを呼ぶ。
+For queries about the current cursor position (current row number, whether before the first row,
+after the last row, on the first row, on the last row) and the declarations of type, concurrency and
+cursor holdability, a result set MUST NOT throw an unsupported-feature exception. JetBrains IDEs
+call these while rendering the result grid.
 
-現在行の番号は 1 始まりとし、行の手前と末尾の後では 0 を返さなければならない（MUST）。
-行が 1 件も無い結果集合では、「最初の行の手前」も「最後の行の後」も偽を
-返さなければならない（MUST）。閉じた結果集合への問い合わせは例外を
-投げなければならない（MUST）。
+The current row number is 1-based, and MUST be 0 before the first row and after the last.
+For a result set with no rows, both "before first" and "after last"
+MUST be false. A query on a closed result set
+MUST throw an exception.
 
-#### Scenario: 走査に伴う位置の変化
+#### Scenario: Position changes while scanning
 
-- **WHEN** 3 行の結果集合で、前進しながら現在行の番号と位置の判定を問い合わせる
-- **THEN** 前進前は 0 かつ「最初の行の手前」、1 回目の前進後は 1 かつ「最初の行」、3 回目の前進後は 3 かつ「最後の行」、末尾を越えた後は 0 かつ「最後の行の後」になる
+- **WHEN** the current row number and position checks are queried while advancing through a 3-row result set
+- **THEN** before advancing it is 0 and "before first", after the first advance 1 and "first row", after the third advance 3 and "last row", and past the end 0 and "after last"
 
-#### Scenario: 空の結果集合の位置
+#### Scenario: Position of an empty result set
 
-- **WHEN** 行が 0 件の結果集合で位置の判定を問い合わせる
-- **THEN** 「最初の行の手前」も「最後の行の後」も偽になる
+- **WHEN** position checks are queried on a result set with 0 rows
+- **THEN** both "before first" and "after last" are false
 
-### Requirement: 結果集合メタデータの型申告
+### Requirement: Type reporting in result set metadata
 
-結果集合のメタデータは、列ごとに JDBC の型コード・型名・値のクラス名・表示幅を
-返さなければならない（MUST）。D1 は結果に列の宣言型を含めないため、これらは
-実際に返ってきた値の型から推定してよい（整数 → 整数型、実数 → 浮動小数点型、
-真偽値 → 真偽型、文字列およびすべて NULL の列 → 文字列型）。
+Result set metadata MUST return, for each column, the JDBC type code, type name, value class name
+and display size. D1 does not include declared column types in results, so these may be
+inferred from the types of the values actually returned (integer -> integer type, real -> floating-point type,
+boolean -> boolean type, strings and all-NULL columns -> string type).
 
-結果集合からは判断できない申告（NULL 許容・精度・スケール・由来する表の名前）は、
-推測して答えてはならず（MUST NOT）、JDBC が「不明」と定めた値を返さなければ
-ならない（MUST）。列の定義上の NULL 許容は `jdbc-database-metadata` の列の列挙が受け持つ。
+Properties that cannot be determined from a result set (nullability, precision, scale, source table name)
+MUST NOT be guessed, and the value JDBC defines as "unknown"
+MUST be returned. Nullability as defined on the column is handled by the column listing of `jdbc-database-metadata`.
 
-これらの申告は未サポート例外を投げてはならない（MUST NOT）。JetBrains IDE は
-結果グリッドを描くたびに列ごとにこれらを呼ぶため、1 つでも例外にすると結果の
-表示自体が止まる。範囲外の列番号に対しては例外を投げなければならない（MUST）。
+These properties MUST NOT throw an unsupported-feature exception. JetBrains IDEs call them for every
+column each time they draw the result grid, so if even one throws, the result display itself stops.
+An out-of-range column number MUST throw an exception.
 
-#### Scenario: 値からの型推定
+#### Scenario: Type inference from values
 
-- **WHEN** 整数・実数・文字列・真偽値の列を含む結果集合のメタデータに型を問い合わせる
-- **THEN** それぞれ整数型・浮動小数点型・文字列型・真偽型の型コードと、対応する型名・クラス名が返る
+- **WHEN** types are queried from the metadata of a result set with integer, real, string and boolean columns
+- **THEN** the type codes of the integer, floating-point, string and boolean types are returned respectively, with the matching type names and class names
 
-#### Scenario: すべて NULL の列
+#### Scenario: All-NULL column
 
-- **WHEN** 全行が NULL の列の型を問い合わせる
-- **THEN** 文字列型が返り、例外は投げられない
+- **WHEN** the type of a column that is NULL in every row is queried
+- **THEN** the string type is returned and no exception is thrown
 
-#### Scenario: 判断できない申告
+#### Scenario: Properties that cannot be determined
 
-- **WHEN** 列の NULL 許容・精度・由来する表の名前を問い合わせる
-- **THEN** それぞれ「不明」を表す値が返り、例外は投げられない
+- **WHEN** a column's nullability, precision and source table name are queried
+- **THEN** the values representing "unknown" are returned respectively and no exception is thrown
 
-#### Scenario: 範囲外の列番号
+#### Scenario: Out-of-range column number
 
-- **WHEN** 存在しない列番号で型を問い合わせる
-- **THEN** 例外が投げられる
+- **WHEN** a type is queried with a nonexistent column number
+- **THEN** an exception is thrown
 
-### Requirement: 文と結果集合の警告チェーン
+### Requirement: Statement and result set warning chains
 
-文と結果集合の警告問い合わせ（`getWarnings`）は、開いている間は常に null を
-返さなければならず（MUST）、未サポート例外を投げてはならない（MUST NOT）
-（JetBrains IDE は実行後に警告を確認するため。change B での DataGrip 実機確認より）。
-警告のクリア（`clearWarnings`）は無操作で成功しなければならない（MUST）。
+Warning queries (`getWarnings`) on statements and result sets MUST always return null while open
+and MUST NOT throw an unsupported-feature exception
+(JetBrains IDEs check warnings after execution; from the check on a real DataGrip in change B).
+Clearing warnings (`clearWarnings`) MUST succeed as a no-op.
 
-#### Scenario: 実行後の警告確認
+#### Scenario: Checking warnings after execution
 
-- **WHEN** クエリ実行の後に文と結果集合の警告を問い合わせる
-- **THEN** いずれも null が返り、例外は投げられない
+- **WHEN** warnings of the statement and result set are queried after executing a query
+- **THEN** both return null and no exception is thrown

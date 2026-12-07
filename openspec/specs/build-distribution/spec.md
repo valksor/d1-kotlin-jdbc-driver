@@ -1,90 +1,93 @@
-# build-distribution スペック
+# build-distribution Specification
 
 ## Purpose
 
-ドライバーの配布物（shaded JAR 1 つ）が満たすべき要件 — ランタイム依存の制約、
-kotlin-stdlib の relocation、その機械検証 — を定義する。DataGrip 等の Kotlin 製ホストに
-Custom JAR として読み込まれても stdlib 衝突を起こさないことを保証する。
+Defines the requirements for the driver's distribution artifact (a single shaded JAR): the runtime
+dependency constraint, the relocation of kotlin-stdlib, and its automated verification. It guarantees
+that loading the JAR as a Custom JAR into a Kotlin-based host such as DataGrip causes no stdlib conflicts.
 
 ## Requirements
 
-### Requirement: ランタイム依存の制約
+### Requirement: Runtime dependency constraint
 
-ドライバーのランタイム依存は kotlin-stdlib のみでなければならない（MUST）。
-それ以外のランタイム依存を追加してはならない（MUST NOT）。テスト依存と
-ビルド時プラグインはこの制約の対象外とする（PLAN.md §1）。
+The driver's only runtime dependency MUST be kotlin-stdlib.
+Other runtime dependencies MUST NOT be added. Test dependencies and
+build-time plugins are not subject to this constraint (PLAN.md §1).
 
-#### Scenario: 依存関係の確認
+#### Scenario: Checking the dependencies
 
-- **WHEN** ビルドのランタイム依存解決結果（runtimeClasspath）を確認する
-- **THEN** kotlin-stdlib（およびその同梱物）以外のアーティファクトが含まれない
+- **WHEN** the resolved runtime dependencies of the build (runtimeClasspath) are inspected
+- **THEN** they contain no artifacts other than kotlin-stdlib (and what it bundles)
 
-### Requirement: shaded JAR の生成と relocation
+### Requirement: Shaded JAR generation and relocation
 
-ビルドは単一の shaded JAR を生成できなければならない（MUST）。JAR には
-ドライバー本体と kotlin-stdlib が同梱され、kotlin-stdlib のクラスは
-ドライバー自身のパッケージ配下（`<自パッケージ>.shaded.kotlin`）へ relocate
-されていなければならない（MUST）。JAR 内に `kotlin/` 直下のクラスが
-残っていてはならない（MUST NOT）（PLAN.md §1）。
+The build MUST be able to produce a single shaded JAR. The JAR bundles
+the driver and kotlin-stdlib, and the kotlin-stdlib classes MUST be
+relocated under the driver's own package
+(`<own package>.shaded.kotlin`).
+Classes directly under `kotlin/` MUST NOT
+remain in the JAR (PLAN.md §1).
 
-#### Scenario: shaded JAR の内容
+#### Scenario: Contents of the shaded JAR
 
-- **WHEN** shaded JAR を生成し、エントリ一覧を確認する
-- **THEN** ドライバーのクラスと `<自パッケージ>/shaded/kotlin/` 配下のクラスが存在し、`kotlin/` で始まるクラスエントリは存在しない
+- **WHEN** the shaded JAR is built and its entries are listed
+- **THEN** the driver classes and classes under `<own package>/shaded/kotlin/` exist, and there are no class entries starting with `kotlin/`
 
-#### Scenario: ホストからの参照
+#### Scenario: Reference from the host
 
-- **WHEN** shaded JAR を生成する
-- **THEN** 生成物はリポジトリ内の `build/libs/` に単一の JAR として置かれ、ホスト側（DataGrip）からファイルとして参照できる
+- **WHEN** the shaded JAR is built
+- **THEN** the output is a single JAR in `build/libs/` inside the repository, and the host side (DataGrip) can reference it as a file
 
-### Requirement: relocation の機械検証
+### Requirement: Automated relocation verification
 
-ビルドは relocation の成否を機械的に検証するタスクを提供しなければならない（MUST）。
-検証は shaded JAR のエントリを走査し、relocate 漏れ（`kotlin/` 直下のクラス等）を
-検出したらビルドを失敗させなければならない（MUST）。
+The build MUST provide a task that automatically verifies that relocation succeeded.
+The verification scans the entries of the shaded JAR and MUST fail the build
+when it detects a relocation leak (such as classes directly under `kotlin/`).
 
-#### Scenario: relocate 漏れの検出
+#### Scenario: Detecting a relocation leak
 
-- **WHEN** relocation 設定が壊れた状態で検証タスクを実行する
-- **THEN** タスクは失敗し、問題のエントリが報告される
+- **WHEN** the verification task runs while the relocation configuration is broken
+- **THEN** the task fails and reports the offending entries
 
-#### Scenario: 正常時の通過
+#### Scenario: Passing in the normal case
 
-- **WHEN** 正しく relocate された shaded JAR に対して検証タスクを実行する
-- **THEN** タスクは成功する
+- **WHEN** the verification task runs against a correctly relocated shaded JAR
+- **THEN** the task succeeds
 
-### Requirement: ServiceLoader 登録ファイルの同梱
+### Requirement: Bundling the ServiceLoader registration file
 
-配布物（shaded JAR）は `META-INF/services/java.sql.Driver` を含み、その内容が
-本ドライバーの `java.sql.Driver` 実装クラスの完全修飾名でなければならない（MUST）。
-shaded JAR の生成（relocation・マージ処理）によってこのファイルが失われたり、
-relocate によってクラス名が実体と食い違ったりしてはならない（MUST NOT）。
+The distribution (shaded JAR) MUST contain `META-INF/services/java.sql.Driver`, and its content
+is the fully qualified name of this driver's `java.sql.Driver` implementation class.
+Building the shaded JAR (relocation and merging) MUST NOT lose this file
+or leave a class name that no longer matches the actual class
+because of relocation.
 
-#### Scenario: JAR 内の登録ファイル
+#### Scenario: Registration file in the JAR
 
-- **WHEN** shaded JAR を生成し `META-INF/services/java.sql.Driver` の内容を確認する
-- **THEN** ファイルが存在し、記載された完全修飾名のクラスが同じ JAR 内に存在する
+- **WHEN** the shaded JAR is built and the content of `META-INF/services/java.sql.Driver` is checked
+- **THEN** the file exists, and the class with the listed fully qualified name exists in the same JAR
 
-#### Scenario: JAR からのドライバー発見
+#### Scenario: Driver discovery from the JAR
 
-- **WHEN** shaded JAR のみを classpath に置き、ServiceLoader で `java.sql.Driver` を列挙する
-- **THEN** 本ドライバーが 1 件発見される
+- **WHEN** only the shaded JAR is on the classpath and `java.sql.Driver` implementations are enumerated with ServiceLoader
+- **THEN** exactly one instance of this driver is found
 
-### Requirement: ネットワーク不要のテスト実行
+### Requirement: Test execution without a network
 
-ユニットテストとプロパティベーステストは、外部ネットワークアクセスや
-シークレット（環境変数）なしで常時実行できなければならない（MUST）
-（依存取得済みの環境における話であり、初回の依存ダウンロードは対象外）。
-実 D1 に接続する統合テストは、接続情報の環境変数（`CLOUDFLARE_API_TOKEN`）の
-有無によって自動的に有効・無効が切り替わらなければならない（MUST）。
-環境変数が無い環境で統合テストが失敗してビルドを赤にしてはならない（MUST NOT）。
+Unit tests and property-based tests MUST always be runnable without external network access
+or secrets (environment variables)
+(this assumes dependencies are already fetched; the initial dependency download is excluded).
+Integration tests that connect to a real D1 database MUST be enabled or disabled automatically
+based on the presence of the connection environment variable (`CLOUDFLARE_API_TOKEN`).
+In an environment without the variable,
+integration tests MUST NOT fail and turn the build red.
 
-#### Scenario: オフラインでのテスト実行
+#### Scenario: Running tests offline
 
-- **WHEN** Cloudflare の接続情報（環境変数）が無い環境でテストタスクを実行する
-- **THEN** すべてのユニットテスト・プロパティベーステストが実行され、統合テストはスキップされてタスクは成功する
+- **WHEN** the test task runs in an environment without Cloudflare connection settings (environment variables)
+- **THEN** all unit tests and property-based tests run, integration tests are skipped, and the task succeeds
 
-#### Scenario: 接続情報がある環境でのテスト実行
+#### Scenario: Running tests with connection settings
 
-- **WHEN** Cloudflare の接続情報が設定された環境でテストタスクを実行する
-- **THEN** 統合テストも実行される
+- **WHEN** the test task runs in an environment with Cloudflare connection settings
+- **THEN** the integration tests also run

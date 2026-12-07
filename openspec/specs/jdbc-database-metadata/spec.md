@@ -1,179 +1,182 @@
-# jdbc-database-metadata スペック
+# jdbc-database-metadata Specification
 
 ## Purpose
 
-JetBrains IDE のイントロスペクションが必要とする `DatabaseMetaData` の外部挙動 —
-ドライバー / DBMS の自己申告、テーブル・列・主キー・外部キーの列挙、内部テーブルの除外、
-スキーマ変更への追随 — を定義する。
+Defines the external behavior of `DatabaseMetaData` that JetBrains IDE introspection needs: how the
+driver and DBMS identify themselves, listing of tables, columns, primary keys and foreign keys,
+exclusion of internal tables, and following schema changes.
 
 ## Requirements
 
-### Requirement: ドライバーと DBMS の自己申告
+### Requirement: Driver and DBMS self-identification
 
-メタデータはドライバー名として `Cloudflare D1 JDBC Driver for JetBrains IDEs` を
-返さなければならない（MUST）（実体が D1 であることとサポート範囲の自己申告は
-ドライバー名が担う。PLAN.md §1・§5）。ドライバーバージョンは配布物のバージョンと
-一致する空でない文字列を返さなければならない（MUST）。
+The metadata MUST return `Cloudflare D1 JDBC Driver for JetBrains IDEs`
+as the driver name (the driver name carries the declaration that the backend is D1
+and states the support scope; PLAN.md §1 and §5). The driver version MUST be
+a non-empty string that matches the version of the distribution.
 
-DBMS 名（database product name）は **`SQLite`** を返さなければならない（MUST）。
-JetBrains IDE はドライバー設定の Dialect ではなく、実行時に申告される DBMS 名で
-データエディタの DML 生成方言を決めるため（DataGrip 実機で確認・2026-08-12。
-`SQLite` 以外だと汎用方言の `AS` 無しテーブル別名付き UPDATE が生成され、
-D1 が構文エラーで拒否してグリッド編集が成立しない）。D1 の実体は SQLite であり、
-この申告は SQL 文法互換性の宣言として実態と一致する。
+The database product name MUST be **`SQLite`**.
+JetBrains IDEs choose the DML generation dialect of the data editor from the DBMS name
+reported at runtime, not from the Dialect in the driver settings
+(confirmed on a real DataGrip, 2026-08-12. With any name other than `SQLite`, a generic-dialect UPDATE
+with a table alias without `AS` is generated, D1 rejects it with a syntax error,
+and grid editing does not work). D1 is SQLite underneath, so this declaration
+is accurate as a statement of SQL grammar compatibility.
 
-DBMS バージョンは、D1 で実測した SQLite 機能の有無と矛盾しない固定値を
-返さなければならない（MUST）（D1 は `sqlite_version()` を `SQLITE_AUTH` で拒否するため
-実行時取得はできない。2026-08-12 の実測では 3.45 の機能（`jsonb` 等）までが利用可能で、
-3.48 の機能は利用できない → `3.45.1` を申告する）。null・空文字を返してはならない
-（MUST NOT）。読み取り専用かの問い合わせ（`isReadOnly`）は false を
-返さなければならない（MUST）。
+The DBMS version MUST be a fixed value that is consistent with the SQLite features
+measured as present or absent on D1
+(D1 rejects `sqlite_version()` with `SQLITE_AUTH`, so the version cannot be
+read at runtime. Measurements on 2026-08-12 showed features up to 3.45 (such as `jsonb`) available
+and 3.48 features unavailable, so `3.45.1` is reported). It
+MUST NOT be null or an empty string. The read-only query (`isReadOnly`)
+MUST return false.
 
-#### Scenario: ドライバー名の取得
+#### Scenario: Getting the driver name
 
-- **WHEN** 接続からメタデータを取得し、ドライバー名を問い合わせる
-- **THEN** `Cloudflare D1 JDBC Driver for JetBrains IDEs` が返る
+- **WHEN** the metadata is obtained from a connection and the driver name is queried
+- **THEN** `Cloudflare D1 JDBC Driver for JetBrains IDEs` is returned
 
-#### Scenario: DBMS 名の取得
+#### Scenario: Getting the DBMS name
 
-- **WHEN** メタデータに DBMS 名とバージョンを問い合わせる
-- **THEN** `SQLite` と、実測に基づく固定バージョンが返り、問い合わせのためのリクエストは送信されない
+- **WHEN** the metadata is queried for the DBMS name and version
+- **THEN** `SQLite` and the measurement-based fixed version are returned, and no request is sent for the query
 
-### Requirement: 単一スキーマ main の申告
+### Requirement: Declaring the single schema main
 
-メタデータはスキーマの列挙（`getSchemas`）で、SQLite の主データベース名に合わせた
-単一のスキーマ `main` をちょうど 1 件返さなければならない（MUST）。カタログの列挙は
-空を返さなければならない（MUST）。テーブル・列・キーの列挙が返す行のスキーマ列
-（`TABLE_SCHEM` 等）も `main` でなければならない（MUST）。
+Schema listing (`getSchemas`) MUST return exactly one schema, `main`, matching
+the name of the main database in SQLite. Catalog listing
+MUST return an empty result. The schema columns (`TABLE_SCHEM` etc.) of rows returned by
+table, column and key listings MUST also be `main`.
 
-名前空間を 1 つも申告しない場合、JDBC ホストはテーブルをぶら下げるノードを作れず、
-スキーマツリーが空になる（DataGrip 実機で確認）。スキーマの検索パターン引数は
-`main` に照合しなければならない（MUST）。ただし null と空文字は一致とみなしてよい
-（厳密な JDBC 解釈より、ツリーが空になる事故の回避を優先する）。
+If no namespace is declared at all, the JDBC host cannot create a node to hang tables from,
+and the schema tree is empty (confirmed on a real DataGrip). Schema search pattern arguments
+MUST be matched against `main`. However, null and the empty string may be treated as matching
+(avoiding an empty tree takes priority over a strict JDBC reading).
 
-#### Scenario: スキーマの列挙
+#### Scenario: Listing schemas
 
-- **WHEN** スキーマを列挙する
-- **THEN** `TABLE_SCHEM` が `main` の 1 行だけが返る
+- **WHEN** schemas are listed
+- **THEN** only one row with `TABLE_SCHEM` equal to `main` is returned
 
-#### Scenario: テーブル行のスキーマ列
+#### Scenario: Schema column of table rows
 
-- **WHEN** テーブルを列挙する
-- **THEN** すべての行の `TABLE_SCHEM` が `main` になる
+- **WHEN** tables are listed
+- **THEN** `TABLE_SCHEM` is `main` in every row
 
-#### Scenario: 一致しないスキーマパターン
+#### Scenario: Non-matching schema pattern
 
-- **WHEN** スキーマパターン `other` でテーブルを列挙する
-- **THEN** 空の結果集合が返る
+- **WHEN** tables are listed with schema pattern `other`
+- **THEN** an empty result set is returned
 
-### Requirement: テーブルの列挙
+### Requirement: Listing tables
 
-メタデータのテーブル列挙（`getTables`）は、接続先データベースに存在する
-ユーザーテーブルとビューを、JDBC の規定する列構成（`TABLE_CAT` / `TABLE_SCHEM` /
-`TABLE_NAME` / `TABLE_TYPE` 等）の結果集合として返さなければならない（MUST）。
-テーブル名パターンは JDBC の規定どおり `%`（任意長）と `_`（1 文字）の
-ワイルドカードとして解釈しなければならず（MUST）、null は全件と
-みなさなければならない（MUST）。型フィルタ（`types`）が与えられた場合は
-該当する種別のみを返さなければならない（MUST）。結果は `TABLE_NAME` 順で
-返さなければならない（MUST）。
+Table listing (`getTables`) MUST return the user tables and views that exist in the
+connected database, as a result set with the columns defined by JDBC (`TABLE_CAT` / `TABLE_SCHEM` /
+`TABLE_NAME` / `TABLE_TYPE` etc.).
+As JDBC defines, the table name pattern MUST be interpreted with `%` (any length)
+and `_` (one character) as wildcards, and null MUST be treated
+as matching everything.
+When a type filter (`types`) is given,
+only the matching kinds MUST be returned. Results MUST be returned
+ordered by `TABLE_NAME`.
 
-#### Scenario: 全テーブルの列挙
+#### Scenario: Listing all tables
 
-- **WHEN** テーブル `users` / `orders` とビュー `v_summary` がある状態で、パターン null・型フィルタ null で列挙する
-- **THEN** 3 件がテーブル名順で返り、`TABLE_TYPE` はそれぞれ `TABLE` / `TABLE` / `VIEW` になる
+- **WHEN** tables `users` / `orders` and view `v_summary` exist and tables are listed with a null pattern and a null type filter
+- **THEN** 3 entries are returned in table name order, with `TABLE_TYPE` of `TABLE` / `TABLE` / `VIEW` respectively
 
-#### Scenario: 名前パターンによる絞り込み
+#### Scenario: Filtering by name pattern
 
-- **WHEN** テーブル `users` / `orders` がある状態でパターン `us%` を与える
-- **THEN** `users` のみが返る
+- **WHEN** tables `users` / `orders` exist and the pattern `us%` is given
+- **THEN** only `users` is returned
 
-### Requirement: 内部テーブルの除外
+### Requirement: Excluding internal tables
 
-Cloudflare D1 の内部テーブル（`_cf_` で始まるもの）と SQLite の内部テーブル
-（`sqlite_` で始まるもの）は、テーブル列挙をはじめとするメタデータ列挙に
-現れてはならない（MUST NOT）（PLAN.md §5 の観点 3）。
+Cloudflare D1 internal tables (those starting with `_cf_`) and SQLite internal tables
+(those starting with `sqlite_`) MUST NOT appear in metadata listings,
+including table listing (PLAN.md §5, point 3).
 
-#### Scenario: 内部テーブルが列挙に現れない
+#### Scenario: Internal tables do not appear in listings
 
-- **WHEN** データベースに `_cf_KV` と `sqlite_sequence` とユーザーテーブル `users` がある状態で全件列挙する
-- **THEN** `users` のみが返る
+- **WHEN** the database contains `_cf_KV`, `sqlite_sequence` and the user table `users`, and everything is listed
+- **THEN** only `users` is returned
 
-### Requirement: 列の列挙
+### Requirement: Listing columns
 
-メタデータの列の列挙（`getColumns`）は、対象テーブルの各列について列名・
-型名・JDBC 型コード・NULL 許容・デフォルト値・定義順（`ORDINAL_POSITION`、1 始まり）を
-JDBC の規定する列構成で返さなければならない（MUST）。JDBC 型コードは SQLite の
-型アフィニティに基づいて対応付けなければならない（MUST）
-（INTEGER 系 → 整数型、REAL 系 → 浮動小数点型、TEXT 系 → 文字列型、
-BLOB → バイナリ型、型無し・その他 → 汎用型）。
+Column listing (`getColumns`) MUST return, for each column of the target table, the column name,
+type name, JDBC type code, nullability, default value and definition order (`ORDINAL_POSITION`, starting at 1)
+in the column layout defined by JDBC. JDBC type codes MUST be mapped according to SQLite
+type affinity
+(INTEGER family -> integer type, REAL family -> floating-point type, TEXT family -> string type,
+BLOB -> binary type, no type or other -> generic type).
 
-#### Scenario: 列情報の取得
+#### Scenario: Getting column information
 
-- **WHEN** `CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL, score REAL)` のテーブルに対して列を列挙する
-- **THEN** 3 列が定義順で返り、`name` の NULL 許容は「不可」、各列の JDBC 型コードはアフィニティに対応した値になる
+- **WHEN** columns are listed for the table `CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL, score REAL)`
+- **THEN** 3 columns are returned in definition order, `name` is reported as not nullable, and each column's JDBC type code matches its affinity
 
-### Requirement: 主キーの列挙
+### Requirement: Listing primary keys
 
-メタデータの主キー列挙（`getPrimaryKeys`）は、対象テーブルの主キー列を
-JDBC の規定する列構成（`COLUMN_NAME` / `KEY_SEQ` 等）で返さなければならない（MUST）。
-複合主キーは列ごとに 1 行とし、`KEY_SEQ` でキー内の順序を表さなければならない（MUST）。
+Primary key listing (`getPrimaryKeys`) MUST return the primary key columns of the target table
+in the column layout defined by JDBC (`COLUMN_NAME` / `KEY_SEQ` etc.).
+A composite primary key has one row per column, and `KEY_SEQ` MUST express the order within the key.
 
-#### Scenario: 複合主キー
+#### Scenario: Composite primary key
 
-- **WHEN** 2 列の複合主キーを持つテーブルに対して主キーを列挙する
-- **THEN** 2 行が返り、`KEY_SEQ` がキー定義順に 1、2 となる
+- **WHEN** primary keys are listed for a table with a two-column composite primary key
+- **THEN** 2 rows are returned, with `KEY_SEQ` 1 and 2 in key definition order
 
-### Requirement: 外部キーの列挙
+### Requirement: Listing foreign keys
 
-メタデータの外部キー列挙（`getImportedKeys` / `getCrossReference`）は、
-対象テーブルが参照する外部キーを JDBC の規定する列構成（参照元・参照先の
-テーブル名と列名、`KEY_SEQ` 等）で返さなければならない（MUST）
-（PLAN.md §5 の観点 4）。外部キーを持たないテーブルでは空の結果集合を
-返さなければならない（MUST）。`getCrossReference` は指定された親子テーブルの
-組に該当する外部キーのみを返さなければならない（MUST）。
+Foreign key listing (`getImportedKeys` / `getCrossReference`) MUST return the foreign keys
+referenced by the target table in the column layout defined by JDBC (referencing and referenced
+table names and column names, `KEY_SEQ` etc.)
+(PLAN.md §5, point 4). For a table without foreign keys, it MUST
+return an empty result set. `getCrossReference` MUST return only the foreign keys that match
+the specified parent and child table pair.
 
-#### Scenario: 外部キーの取得
+#### Scenario: Getting foreign keys
 
-- **WHEN** `orders.user_id` が `users.id` を参照する状態で `orders` の getImportedKeys を呼ぶ
-- **THEN** 参照元 `orders.user_id`・参照先 `users.id` を表す 1 行が返る
+- **WHEN** `orders.user_id` references `users.id` and getImportedKeys is called for `orders`
+- **THEN** one row is returned representing referencing `orders.user_id` and referenced `users.id`
 
-#### Scenario: 外部キーなし
+#### Scenario: No foreign keys
 
-- **WHEN** 外部キーを持たないテーブルで getImportedKeys を呼ぶ
-- **THEN** 空の結果集合が返る
+- **WHEN** getImportedKeys is called for a table without foreign keys
+- **THEN** an empty result set is returned
 
-### Requirement: メタデータ取得時の識別子の安全な扱い
+### Requirement: Safe handling of identifiers during metadata retrieval
 
-メタデータ列挙の内部でテーブル名等の識別子を SQL（PRAGMA 等）に埋め込む場合、
-識別子として適切にクォートしなければならない（MUST）（PLAN.md §5 の観点 6）。
-引用符や記号を含むテーブル名を与えられても、別の SQL として解釈されるような
-組み立てをしてはならない（MUST NOT）。
+When metadata listing embeds identifiers such as table names into SQL (PRAGMA etc.) internally,
+they MUST be properly quoted as identifiers (PLAN.md §5, point 6).
+Even when given a table name containing quotes or symbols, the SQL MUST NOT be
+assembled in a way that lets it be interpreted as different SQL.
 
-#### Scenario: 記号を含むテーブル名
+#### Scenario: Table name containing symbols
 
-- **WHEN** `weird"name` のような引用符を含むテーブル名で列を列挙する
-- **THEN** その名前のテーブルへの問い合わせとして扱われ、SQL の構造が壊れたり別の文が実行されたりしない
+- **WHEN** columns are listed for a table name containing a quote, such as `weird"name`
+- **THEN** it is treated as a query for the table with that name, and the SQL structure is not broken and no other statement is executed
 
-### Requirement: スキーマ変更への追随
+### Requirement: Following schema changes
 
-同じ接続で DDL（CREATE / ALTER / DROP）を実行した後のメタデータ列挙は、
-変更後のスキーマを反映しなければならない（MUST）（列情報等を内部で
-キャッシュする場合でも、DDL 実行後に古い結果を返してはならない。
-PLAN.md §5 の観点 5）。
+Metadata listing after DDL (CREATE / ALTER / DROP) executed on the same connection
+MUST reflect the changed schema (even if column information etc. is cached internally,
+stale results must not be returned after DDL;
+PLAN.md §5, point 5).
 
-#### Scenario: DDL 後の列挙
+#### Scenario: Listing after DDL
 
-- **WHEN** 列の列挙を行った後、同じ接続で `ALTER TABLE t ADD COLUMN extra TEXT` を実行し、再び列を列挙する
-- **THEN** 2 回目の列挙には `extra` 列が含まれる
+- **WHEN** columns are listed, `ALTER TABLE t ADD COLUMN extra TEXT` is executed on the same connection, and columns are listed again
+- **THEN** the second listing includes the `extra` column
 
-### Requirement: イントロスペクションを妨げない未対応列挙
+### Requirement: Unsupported listings that do not block introspection
 
-JetBrains IDE がイントロスペクション中に呼ぶ可能性のある、本ドライバーが
-対応しない列挙系メソッド（プロシージャ・UDT 等、D1 に概念が存在しないもの）は、
-例外を投げる代わりに空の結果集合を返してよい。空を返す場合、結果集合は
-JDBC の規定する列構成を持たなければならない（MUST）。
+Listing methods that a JetBrains IDE may call during introspection and that this driver
+does not support (procedures, UDTs and others whose concept does not exist in D1)
+may return an empty result set instead of throwing. When returning empty, the result set
+MUST have the column layout defined by JDBC.
 
-#### Scenario: プロシージャの列挙
+#### Scenario: Listing procedures
 
-- **WHEN** プロシージャの列挙（`getProcedures`）を呼ぶ
-- **THEN** 例外は投げられず、空の結果集合が返る
+- **WHEN** procedure listing (`getProcedures`) is called
+- **THEN** no exception is thrown and an empty result set is returned

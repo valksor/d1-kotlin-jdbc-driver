@@ -1,105 +1,107 @@
-# release-publishing スペック
+# release-publishing Specification
 
 ## Purpose
 
-CI でビルドした shaded JAR を GitHub Release として公開するプロセスの要件 —
-リリース候補の検出条件（タグ不存在方式）、draft 作成と検証、手動 publish、
-immutable release による不変性、ワークフローの権限衛生 — を定義する。
+Defines the requirements for publishing the shaded JAR built in CI as a GitHub Release: the condition
+for detecting a release candidate (tag-absence method), draft creation and verification, manual publish,
+immutability through immutable releases, and workflow permission hygiene.
 
 ## Requirements
 
-### Requirement: リリース候補の検出（タグ不存在方式）
+### Requirement: Detecting release candidates (tag-absence method)
 
-リリースワークフローは master ブランチへの push を契機に、ビルド定義
-（`build.gradle.kts`）に宣言されたバージョン `<version>` を読み取り、
-タグ `v<version>` の存否でリリース要否を判定しなければならない（MUST）。
-タグが既に存在する場合、ワークフローはリリース処理を行わず正常終了
-しなければならない（MUST）。バージョン文字列に `-SNAPSHOT` 等の
-プレリリースサフィックスを含む運用はしない（バージョンは `X.Y.Z` 形式で
-宣言され、タグ・Release 名・JAR ファイル名と一致する）（MUST）。
+Triggered by a push to the master branch, the release workflow MUST read the version `<version>`
+declared in the build definition (`build.gradle.kts`) and decide whether a release is needed
+by whether the tag `v<version>` exists.
+When the tag already exists, the workflow MUST finish successfully without doing
+any release processing.
+Version strings with pre-release suffixes
+such as `-SNAPSHOT` are not used (the version is declared in `X.Y.Z`
+form and matches the tag, Release name and JAR file name) (MUST).
 
-#### Scenario: バージョン未変更の push
+#### Scenario: Push without a version change
 
-- **WHEN** タグ `v<version>` が既に存在する状態で master へ push する
-- **THEN** ワークフローはリリース処理（ビルド成果物の公開・draft 作成）を行わず成功で終了する
+- **WHEN** master is pushed while the tag `v<version>` already exists
+- **THEN** the workflow finishes successfully without release processing (publishing build artifacts, creating a draft)
 
-#### Scenario: バージョンが上がった push
+#### Scenario: Push with a version bump
 
-- **WHEN** `build.gradle.kts` の `version` を未リリースの値に変更して master へ push する
-- **THEN** ワークフローはリリース処理に進む
+- **WHEN** `version` in `build.gradle.kts` is changed to an unreleased value and pushed to master
+- **THEN** the workflow proceeds to release processing
 
-### Requirement: 検証済みビルドからの draft release 作成
+### Requirement: Creating a draft release from a verified build
 
-リリース処理は、テスト（`test`）と配布物検証付きビルド（`shadowJar`）が
-成功した成果物のみを公開対象としなければならない（MUST）。公開前に
-成果物ディレクトリの JAR がちょうど 1 個であることを検証し、0 個または
-複数の場合はリリースを作成せず失敗しなければならない（MUST）。
-作成する Release は draft（公開前状態）であり（MUST）、タグ名 `v<version>`・
-JAR の添付・自動生成リリースノートを持ち、対象コミットはワークフローを
-起動した push のコミット SHA に固定されなければならない（MUST）。
+Release processing MUST publish only artifacts for which the tests (`test`) and the build with
+distribution verification (`shadowJar`) succeeded. Before publishing,
+it verifies that there is exactly one JAR in the artifact directory, and when there are zero
+or several it MUST fail without creating a release.
+The created Release is a draft (unpublished) (MUST), has the tag name `v<version>`,
+the attached JAR and auto-generated release notes, and its target commit MUST be pinned
+to the commit SHA of the push that triggered the workflow.
 
-#### Scenario: 正常な draft 作成
+#### Scenario: Normal draft creation
 
-- **WHEN** 未リリースのバージョンで master へ push し、テストとビルドが成功する
-- **THEN** タグ名 `v<version>` の draft release が作成され、shaded JAR が 1 個添付され、対象コミットが当該 push の SHA を指す
+- **WHEN** an unreleased version is pushed to master and the tests and build succeed
+- **THEN** a draft release with tag name `v<version>` is created, one shaded JAR is attached, and the target commit points to the SHA of that push
 
-#### Scenario: テスト失敗時
+#### Scenario: Test failure
 
-- **WHEN** テストまたはビルドが失敗する
-- **THEN** draft release は作成されない
+- **WHEN** the tests or the build fail
+- **THEN** no draft release is created
 
-#### Scenario: 成果物が特定できない場合
+#### Scenario: Artifact cannot be identified
 
-- **WHEN** ビルド成果物の JAR が 0 個または複数存在する
-- **THEN** ワークフローは失敗し、draft release は作成されない
+- **WHEN** there are zero or several build artifact JARs
+- **THEN** the workflow fails and no draft release is created
 
-### Requirement: draft の作り直し
+### Requirement: Recreating drafts
 
-同一バージョンの draft release が既に存在する状態でリリース処理が走った場合、
-既存 draft を削除して最新のビルド成果物で作り直さなければならない（MUST）。
-draft はタグを作成しないため、この削除にタグの掃除を伴ってはならない
-（publish 済み Release とそのタグに触れてはならない）（MUST NOT）。
+When release processing runs while a draft release for the same version already exists,
+the existing draft MUST be deleted and recreated with the latest build artifacts.
+A draft does not create a tag, so this deletion MUST NOT involve tag cleanup
+(published Releases and their tags must not be touched).
 
-#### Scenario: draft が残っている状態での再 push
+#### Scenario: Pushing again while a draft remains
 
-- **WHEN** draft `v<version>` が存在する状態で、同じバージョンのまま master へ push する
-- **THEN** 旧 draft は削除され、新しい push の SHA と成果物で draft が作り直される
+- **WHEN** master is pushed with the same version while the draft `v<version>` exists
+- **THEN** the old draft is deleted and the draft is recreated with the new push's SHA and artifacts
 
-### Requirement: 手動 publish と immutable release による不変性
+### Requirement: Manual publish and immutability through immutable releases
 
-draft から Release への publish は人間の手動操作でなければならず（MUST）、
-ワークフローが自動で publish してはならない（MUST NOT）。リポジトリは
-immutable release を有効化し、publish 済み Release のタグ付け替え・削除、
-アセットの追加・差し替え・削除が GitHub によって拒否される状態でなければ
-ならない（MUST）。publish 済みリリースに問題が見つかった場合の修正手段は
-「バージョンを上げて新しいリリースを出す」ことのみとする。
+Publishing a draft as a Release MUST be a manual human action,
+and the workflow MUST NOT publish automatically. The repository enables immutable releases,
+and GitHub MUST reject retagging or deleting a published Release
+and adding, replacing or deleting
+its assets.
+When a problem is found in a published release, the only way to fix it
+is to bump the version and issue a new release.
 
-#### Scenario: publish 前の draft
+#### Scenario: Draft before publishing
 
-- **WHEN** draft release の内容に問題を見つける
-- **THEN** draft は自由に破棄でき、破棄してもタグ・公開済み成果物に影響しない
+- **WHEN** a problem is found in the content of a draft release
+- **THEN** the draft can be discarded freely, and discarding it does not affect tags or published artifacts
 
-#### Scenario: publish 後の変更試行
+#### Scenario: Attempted change after publishing
 
-- **WHEN** publish 済み Release のアセット差し替えまたはタグ削除を試みる
-- **THEN** GitHub が操作を拒否する
+- **WHEN** replacing an asset or deleting the tag of a published Release is attempted
+- **THEN** GitHub rejects the operation
 
-### Requirement: ワークフローの権限衛生
+### Requirement: Workflow permission hygiene
 
-リリースワークフローはリポジトリシークレットなしで完走しなければならない
-（MUST。統合テストは接続情報の不在で自動スキップされる — `build-distribution`
-の既存要件）。ワークフローの permissions は job 単位の最小権限とし、
-Release 作成を行う job 以外に `contents: write` を与えてはならない（MUST NOT）。
-checkout はクレデンシャルを残さない設定でなければならない（MUST）。
-CI・リリースの全ワークフローで、外部 actions の参照はコミット SHA への
-ピン留めでなければならない（MUST）。
+The release workflow MUST complete without repository secrets
+(integration tests are skipped automatically when connection settings are absent: an existing
+requirement of `build-distribution`). Workflow permissions are least privilege per job, and
+`contents: write` MUST NOT be granted to any job other than the one that creates the Release.
+checkout MUST be configured not to persist credentials.
+In all CI and release workflows, references to external actions MUST be pinned
+to a commit SHA.
 
-#### Scenario: シークレットなしでの完走
+#### Scenario: Completing without secrets
 
-- **WHEN** リポジトリシークレットが未設定の環境でリリースワークフローが走る
-- **THEN** テスト（統合テストはスキップ）・ビルド・draft 作成まで成功する
+- **WHEN** the release workflow runs in an environment with no repository secrets configured
+- **THEN** tests (integration tests skipped), build and draft creation all succeed
 
-#### Scenario: actions 参照の検査
+#### Scenario: Inspecting action references
 
-- **WHEN** `.github/workflows/` 配下の全ワークフローの `uses:` 行を検査する
-- **THEN** すべての外部 actions がコミット SHA（40 桁 16 進）で参照されている
+- **WHEN** the `uses:` lines of all workflows under `.github/workflows/` are inspected
+- **THEN** every external action is referenced by commit SHA (40 hex digits)

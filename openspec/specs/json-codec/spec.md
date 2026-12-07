@@ -1,100 +1,100 @@
-# json-codec スペック
+# json-codec Specification
 
 ## Purpose
 
-Cloudflare D1 HTTP API のレスポンス／リクエストボディを外部ライブラリなしで
-読み書きするための、D1 の JSON 構造に特化した最小 JSON パーサ/ライタの挙動を定義する。
+Defines the behavior of a minimal JSON parser/writer, specialized for D1's JSON structure, that reads
+and writes Cloudflare D1 HTTP API response and request bodies without external libraries.
 
 ## Requirements
 
-### Requirement: JSON 値のパース
+### Requirement: Parsing JSON values
 
-パーサは RFC 8259 に準拠した JSON テキストを受け取り、JSON の 6 種の値
-（object / array / string / number / true・false / null）を対応する Kotlin の値として
-返さなければならない（MUST）。値の前後の空白（space / tab / LF / CR）は無視しなければ
-ならない（MUST）。
+The parser MUST accept RFC 8259 compliant JSON text and return the 6 kinds of JSON values
+(object / array / string / number / true and false / null) as the corresponding
+Kotlin values. Whitespace around values (space / tab / LF / CR)
+MUST be ignored.
 
-#### Scenario: D1 レスポンス形状のオブジェクトをパースする
+#### Scenario: Parsing an object shaped like a D1 response
 
-- **WHEN** `{"success":true,"errors":[],"result":[{"results":[{"id":1,"name":"太郎"}]}]}` のような、オブジェクト・配列・文字列・数値・真偽値がネストした JSON テキストを渡す
-- **THEN** ネスト構造がそのまま保たれた値が返り、各リーフは対応する型（数値・文字列・真偽値・null）として取り出せる
+- **WHEN** JSON text with nested objects, arrays, strings, numbers and booleans is given, such as `{"success":true,"errors":[],"result":[{"results":[{"id":1,"name":"Zoë"}]}]}`
+- **THEN** a value preserving the nested structure is returned, and each leaf can be extracted as its corresponding type (number, string, boolean, null)
 
-#### Scenario: ネストの深い入力
+#### Scenario: Deeply nested input
 
-- **WHEN** 配列・オブジェクトが 100 段ネストした JSON テキストを渡す
-- **THEN** パースは成功し、クラッシュ（スタックオーバーフロー等）しない
+- **WHEN** JSON text with arrays and objects nested 100 levels deep is given
+- **THEN** parsing succeeds without crashing (stack overflow etc.)
 
-### Requirement: 文字列エスケープと Unicode の解釈
+### Requirement: Interpreting string escapes and Unicode
 
-パーサは JSON 文字列中のエスケープシーケンス
-（`\"` `\\` `\/` `\b` `\f` `\n` `\r` `\t` `\uXXXX`）を正しく解釈しなければならない（MUST）。
-`\uXXXX` のサロゲートペアは 1 つのコードポイントとして復元しなければならない（MUST）。
+The parser MUST correctly interpret the escape sequences in JSON strings
+(`\"` `\\` `\/` `\b` `\f` `\n` `\r` `\t` `\uXXXX`).
+A `\uXXXX` surrogate pair MUST be restored as a single code point.
 
-#### Scenario: 基本エスケープ
+#### Scenario: Basic escapes
 
-- **WHEN** `"a\"b\\c\nd"` をパースする
-- **THEN** 文字列 `a"b\c` + 改行 + `d` が返る
+- **WHEN** `"a\"b\\c\nd"` is parsed
+- **THEN** the string `a"b\c` + newline + `d` is returned
 
-#### Scenario: サロゲートペア
+#### Scenario: Surrogate pair
 
-- **WHEN** `"😀"`（絵文字 😀 のサロゲートペア）をパースする
-- **THEN** コードポイント U+1F600 からなる文字列が返る
+- **WHEN** `"😀"` (the surrogate pair for the emoji 😀) is parsed
+- **THEN** a string consisting of code point U+1F600 is returned
 
-### Requirement: 数値の解釈
+### Requirement: Interpreting numbers
 
-パーサは JSON number を次の規則で解釈しなければならない（MUST）:
-小数点・指数部を含まず Long の範囲に収まる数値は整数値として精度を失わずに返す。
-それ以外（小数・指数表記・Long 範囲外）は Double として返す。
+The parser MUST interpret JSON numbers by these rules:
+a number without a decimal point or exponent that fits in the Long range is returned as an integer without losing precision.
+Anything else (fractions, exponent notation, outside the Long range) is returned as a Double.
 
-#### Scenario: 整数の精度保持
+#### Scenario: Preserving integer precision
 
-- **WHEN** `9223372036854775807`（Long.MAX_VALUE）をパースする
-- **THEN** 精度を失わず同じ整数値が返る
+- **WHEN** `9223372036854775807` (Long.MAX_VALUE) is parsed
+- **THEN** the same integer value is returned without losing precision
 
-#### Scenario: 小数と指数表記
+#### Scenario: Fractions and exponent notation
 
-- **WHEN** `3.14` および `1.0e10` をパースする
-- **THEN** それぞれ対応する Double 値が返る
+- **WHEN** `3.14` and `1.0e10` are parsed
+- **THEN** the corresponding Double values are returned
 
-### Requirement: 不正入力の拒否
+### Requirement: Rejecting invalid input
 
-パーサは不正な JSON テキストを受け取ったとき、静かに壊れた値を返すのではなく、
-エラー位置を特定できる情報を含む例外を投げなければならない（MUST）。
-値の後に余分なテキストが続く入力も不正としなければならない（MUST）。
+When the parser receives invalid JSON text, it MUST throw an exception containing information
+that locates the error, instead of silently returning a broken value.
+Input with extra text after the value MUST also be treated as invalid.
 
-#### Scenario: 途中で切れた入力
+#### Scenario: Truncated input
 
-- **WHEN** `{"success":tru` をパースする
-- **THEN** 例外が投げられ、メッセージから不正箇所（位置または近傍の内容）が分かる
+- **WHEN** `{"success":tru` is parsed
+- **THEN** an exception is thrown, and its message identifies the invalid spot (position or nearby content)
 
-#### Scenario: 末尾のゴミ
+#### Scenario: Trailing garbage
 
-- **WHEN** `{} extra` をパースする
-- **THEN** 例外が投げられる
+- **WHEN** `{} extra` is parsed
+- **THEN** an exception is thrown
 
-### Requirement: JSON の書き出し
+### Requirement: Writing JSON
 
-ライタは値（object / array / string / number / boolean / null）を RFC 8259 に準拠した
-JSON テキストへ変換しなければならない（MUST）。文字列中の `"` `\` および U+0000〜U+001F の
-制御文字は必ずエスケープしなければならない（MUST）。
+The writer MUST convert values (object / array / string / number / boolean / null) into
+RFC 8259 compliant JSON text. `"`, `\` and the control characters U+0000 to U+001F
+in strings MUST always be escaped.
 
-#### Scenario: リクエストボディの生成
+#### Scenario: Generating a request body
 
-- **WHEN** SQL 文字列とパラメータ配列に相当する値（文字列・数値・null を含む）を書き出す
-- **THEN** RFC 8259 準拠の JSON テキストが生成され、標準的な JSON パーサで元の構造に復元できる
+- **WHEN** values corresponding to a SQL string and a parameter array (including strings, numbers and null) are written
+- **THEN** RFC 8259 compliant JSON text is generated that a standard JSON parser can restore to the original structure
 
-#### Scenario: 制御文字のエスケープ
+#### Scenario: Escaping control characters
 
-- **WHEN** 改行やタブ、U+0001 を含む文字列を書き出す
-- **THEN** それらがエスケープ表現（`\n` `\t` `` 等）で出力され、生の制御文字は出力に現れない
+- **WHEN** a string containing a newline, a tab and U+0001 is written
+- **THEN** they are output in escaped form (`\n` `\t` `` etc.) and no raw control characters appear in the output
 
-### Requirement: ラウンドトリップの保存
+### Requirement: Round-trip preservation
 
-任意の値 v について、書き出した JSON テキストを再度パースした結果は
-v と等しくなければならない（MUST）。この性質はプロパティベーステストで
-検証できなければならない（MUST）。
+For any value v, parsing the written JSON text again MUST yield a result
+equal to v. This property MUST be verifiable
+with property-based tests.
 
-#### Scenario: パース→書き出し→パースの一致
+#### Scenario: Parse, write, parse yields the same value
 
-- **WHEN** ランダム生成した値（ネスト・Unicode 文字列・境界値の数値を含む）を書き出し、その出力を再度パースする
-- **THEN** 元の値と等しい値が得られる
+- **WHEN** randomly generated values (including nesting, Unicode strings and boundary numbers) are written and the output is parsed again
+- **THEN** a value equal to the original is obtained

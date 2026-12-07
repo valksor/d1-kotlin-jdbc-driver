@@ -1,411 +1,422 @@
-# jdbc-driver-connection スペック
+# jdbc-driver-connection Specification
 
 ## Purpose
 
-JDBC ドライバーの入口 — JDBC URL の受理・パース・検証、接続情報（account_id / API トークン /
-接続先ベース URL）の解決規則、ドライバー登録の方法、および接続オブジェクトの
-ライフサイクルと有効性確認の挙動を定義する。
+Defines the entry point of the JDBC driver: accepting, parsing and validating the JDBC URL, the rules
+for resolving connection settings (account_id / API token / base URL), how the driver is registered,
+and the lifecycle and validity check behavior of the connection object.
 
 ## Requirements
 
-### Requirement: ドライバーの登録と発見
+### Requirement: Driver registration and discovery
 
-利用者は明示的なクラスロード（`Class.forName`）なしに本ドライバーを使えなければならない
-（MUST）。そのためドライバーは、配布物に含む `META-INF/services/java.sql.Driver` によって
-ServiceLoader から発見・生成され、かつ自身のクラス初期化時に
-`DriverManager.registerDriver` によって登録されなければならない（MUST）。
+Users MUST be able to use this driver without explicit class loading
+(`Class.forName`). To that end, the driver MUST be discovered and instantiated by ServiceLoader
+through the `META-INF/services/java.sql.Driver` file included in the distribution, and also be
+registered with `DriverManager.registerDriver`
+during its own class initialization.
 
-この 2 つは同じ登録機構の両輪である。`DriverManager` は ServiceLoader で見つけた
-ドライバーを生成するだけで登録は行わないため、いずれか一方だけでは
-`DriverManager` から発見されない。ドライバー実装クラスは公開（public）かつ
-引数なしで生成可能でなければならない（MUST）。同じクラスが複数回登録されては
-ならない（MUST NOT）。
+These two are both halves of one registration mechanism. `DriverManager` only instantiates the
+drivers it finds with ServiceLoader and does not register them, so with only one of the two
+`DriverManager` does not discover the driver. The driver implementation class MUST be public and
+constructible without arguments. The same class
+MUST NOT be registered more
+than once.
 
-#### Scenario: DriverManager 経由の取得
+#### Scenario: Obtaining through DriverManager
 
-- **WHEN** ドライバーを classpath に置き、`DriverManager.getDriver("jdbc:cloudflare:d1://<UUID>")` を呼ぶ
-- **THEN** 明示的なクラスロードなしに本ドライバーが返る
+- **WHEN** the driver is on the classpath and `DriverManager.getDriver("jdbc:cloudflare:d1://<UUID>")` is called
+- **THEN** this driver is returned without explicit class loading
 
-#### Scenario: DriverManager 経由の接続
+#### Scenario: Connecting through DriverManager
 
-- **WHEN** `DriverManager.getConnection(url, account_id, APIトークン)` を呼ぶ
-- **THEN** 明示的なクラスロードなしに接続が得られる
+- **WHEN** `DriverManager.getConnection(url, account_id, API token)` is called
+- **THEN** a connection is obtained without explicit class loading
 
-#### Scenario: 重複登録の防止
+#### Scenario: Preventing duplicate registration
 
-- **WHEN** ドライバーが読み込まれた状態で `DriverManager.getDrivers()` を列挙する
-- **THEN** 本ドライバーの登録は 1 件だけである
+- **WHEN** `DriverManager.getDrivers()` is enumerated with the driver loaded
+- **THEN** this driver is registered exactly once
 
-### Requirement: 自ドライバー宛 URL の判定
+### Requirement: Recognizing URLs addressed to this driver
 
-ドライバーは URL が `jdbc:cloudflare:d1:` で始まる場合にのみ、自分宛の URL として
-受理しなければならない（MUST）。それ以外の URL に対しては受理判定を false とし、
-接続要求に対しては例外を投げずに「接続なし」を返さなければならない（MUST）
-（JDBC の契約。PLAN.md §4-6）。URL が null の場合は受理判定を false としなければ
-ならない（MUST）。サブプロトコルの照合は大文字小文字を区別しない（MUST）。
+The driver MUST accept a URL as addressed to itself only when it starts with
+`jdbc:cloudflare:d1:`.
+For any other URL, the acceptance check returns false, and a connection request
+MUST return "no connection" without throwing
+(the JDBC contract; PLAN.md §4-6). When the URL is null, the acceptance check
+MUST return false.
+Subprotocol matching is case-insensitive (MUST).
 
-#### Scenario: 他ドライバー宛の URL
+#### Scenario: URL addressed to another driver
 
-- **WHEN** `jdbc:postgresql://localhost/db` で受理判定と接続要求を行う
-- **THEN** 受理判定は false を返し、接続要求は例外を投げずに接続なし（null）を返す
+- **WHEN** the acceptance check and a connection request are made with `jdbc:postgresql://localhost/db`
+- **THEN** the acceptance check returns false, and the connection request returns no connection (null) without throwing
 
-#### Scenario: 自分宛の URL
+#### Scenario: URL addressed to this driver
 
-- **WHEN** `jdbc:cloudflare:d1://<正しい UUID>` で受理判定を行う
-- **THEN** 受理判定は true を返す
+- **WHEN** the acceptance check is made with `jdbc:cloudflare:d1://<valid UUID>`
+- **THEN** the acceptance check returns true
 
-#### Scenario: 大文字小文字の違い
+#### Scenario: Different letter case
 
-- **WHEN** `JDBC:CLOUDFLARE:D1://<正しい UUID>` で受理判定を行う
-- **THEN** 受理判定は true を返す
+- **WHEN** the acceptance check is made with `JDBC:CLOUDFLARE:D1://<valid UUID>`
+- **THEN** the acceptance check returns true
 
-### Requirement: URL からの database_id の取り出しと検証
+### Requirement: Extracting and validating database_id from the URL
 
-URL のホスト部（`jdbc:cloudflare:d1://` の直後）は database_id でなければならず（MUST）、
-ドライバーは接続時にそれが UUID 形式であることを検証しなければならない（MUST）。
-account_id を URL に含める形式は受理してはならない（MUST NOT）。database_id が
-空、または UUID 形式でない場合は、接続時に URL 形式の誤りと分かる例外を投げなければ
-ならない（MUST）（PLAN.md §4-2・§4-6）。URL 末尾のスラッシュのみのパス
-（`jdbc:cloudflare:d1://<UUID>/`）は許容してよいが、それ以外のパス要素は
-エラーとしなければならない（MUST）。API トークンを URL に含める形式を
-提供してはならない（MUST NOT）（PLAN.md §4-3）。
+The host part of the URL (immediately after `jdbc:cloudflare:d1://`) MUST be the database_id,
+and the driver MUST validate at connect time that it is in UUID format.
+A format that includes account_id in the URL MUST NOT be accepted. When the database_id
+is empty or not in UUID format, connecting MUST throw an exception that identifies
+a URL format error
+(PLAN.md §4-2 and §4-6). A path consisting only of a trailing slash
+(`jdbc:cloudflare:d1://<UUID>/`) may be allowed, but any other path element
+MUST be an error. A format that includes the API token in the URL
+MUST NOT be provided (PLAN.md §4-3).
 
-#### Scenario: 正しい database_id
+#### Scenario: Valid database_id
 
-- **WHEN** `jdbc:cloudflare:d1://3f1a2b4c-5d6e-4f70-8a91-b2c3d4e5f607` で接続する
-- **THEN** その値が database_id として使われ、URL 形式に関する例外は発生しない
+- **WHEN** connecting with `jdbc:cloudflare:d1://3f1a2b4c-5d6e-4f70-8a91-b2c3d4e5f607`
+- **THEN** that value is used as the database_id and no URL format exception occurs
 
-#### Scenario: UUID でない database_id
+#### Scenario: Non-UUID database_id
 
-- **WHEN** `jdbc:cloudflare:d1://not-a-uuid` で接続する
-- **THEN** 接続は失敗し、URL 形式の誤りであることが分かる例外が投げられる（ネットワーク送信は行われない）
+- **WHEN** connecting with `jdbc:cloudflare:d1://not-a-uuid`
+- **THEN** the connection fails with an exception that identifies a URL format error (nothing is sent over the network)
 
-#### Scenario: database_id が空
+#### Scenario: Empty database_id
 
-- **WHEN** `jdbc:cloudflare:d1://` で接続する
-- **THEN** 接続は失敗し、database_id が指定されていないことが分かる例外が投げられる
+- **WHEN** connecting with `jdbc:cloudflare:d1://`
+- **THEN** the connection fails with an exception showing that no database_id was specified
 
-#### Scenario: 想定外のパス要素
+#### Scenario: Unexpected path element
 
-- **WHEN** `jdbc:cloudflare:d1://<UUID>/extra` で接続する
-- **THEN** 接続は失敗し、URL 形式の誤りであることが分かる例外が投げられる
+- **WHEN** connecting with `jdbc:cloudflare:d1://<UUID>/extra`
+- **THEN** the connection fails with an exception that identifies a URL format error
 
-### Requirement: 認証情報の解決
+### Requirement: Resolving credentials
 
-ドライバーは account_id を接続プロパティの `user` から、API トークンを `password` から
-取得しなければならない（MUST）（DataGrip のユーザー名・パスワード欄と対応させるため。
-PLAN.md §4-3）。プログラム利用向けに `accountId` / `apiToken` プロパティによる
-等価な経路を提供しなければならない（MUST）。同じ情報が両方の経路で与えられ、かつ
-値が異なる場合は、いずれかを黙って採用せず接続を拒否しなければならない（MUST）。
-account_id または API トークンが解決できない場合は、どちらが不足しているかが分かる
-例外を投げなければならない（MUST）。
+The driver MUST take the account_id from the `user` connection property and the API token
+from `password` (to match the user name and password fields of DataGrip;
+PLAN.md §4-3). For programmatic use, an equivalent route through the `accountId` / `apiToken`
+properties MUST be provided. When the same item is given through both routes with
+different values, the connection MUST be refused instead of silently picking one.
+When the account_id or API token cannot be resolved, an exception that identifies which one
+is missing MUST be thrown.
 
-#### Scenario: user / password による接続
+#### Scenario: Connecting with user / password
 
-- **WHEN** `user` に account_id、`password` に API トークンを与えて接続する
-- **THEN** その account_id と API トークンが D1 API 呼び出しに使われる
+- **WHEN** connecting with the account_id as `user` and the API token as `password`
+- **THEN** that account_id and API token are used for D1 API calls
 
-#### Scenario: accountId / apiToken による接続
+#### Scenario: Connecting with accountId / apiToken
 
-- **WHEN** `user` / `password` を与えず、`accountId` / `apiToken` プロパティのみを与えて接続する
-- **THEN** 接続はそれらの値で行われる
+- **WHEN** connecting with only the `accountId` / `apiToken` properties, without `user` / `password`
+- **THEN** the connection uses those values
 
-#### Scenario: 両経路で値が矛盾する
+#### Scenario: Conflicting values across the two routes
 
-- **WHEN** `user` と `accountId` に異なる値を与えて接続する
-- **THEN** 接続は失敗し、値が矛盾していることが分かる例外が投げられる
+- **WHEN** connecting with different values for `user` and `accountId`
+- **THEN** the connection fails with an exception showing that the values conflict
 
-#### Scenario: API トークンの欠落
+#### Scenario: Missing API token
 
-- **WHEN** account_id のみを与え、API トークンを与えずに接続する
-- **THEN** 接続は失敗し、API トークンが不足していることが分かる例外が投げられる（例外メッセージに account_id 以外の秘密は含まれない）
+- **WHEN** connecting with only the account_id and no API token
+- **THEN** the connection fails with an exception showing that the API token is missing (the exception message contains no secrets other than the account_id)
 
-### Requirement: 接続先ベース URL の注入
+### Requirement: Injecting the base URL
 
-接続先ベース URL は接続プロパティ `baseUrl` によってのみ上書き可能でなければならず（MUST）、
-省略時は `https://api.cloudflare.com` でなければならない（MUST）。JDBC URL の
-クエリパラメータやパスによるベース URL の指定を受理してはならない（MUST NOT）
-（細工された URL によりトークンの送信先が差し替えられる攻撃面を作らないため。PLAN.md §4-5）。
+The base URL MUST be overridable only through the `baseUrl` connection property,
+and when omitted it MUST be `https://api.cloudflare.com`. Specifying the base URL through
+query parameters or the path of the JDBC URL
+MUST NOT be accepted
+(so that a crafted URL cannot create an attack surface that redirects where the token is sent; PLAN.md §4-5).
 
-#### Scenario: プロパティによる差し替え
+#### Scenario: Override through the property
 
-- **WHEN** `baseUrl` にモックサーバーの URL を与えて接続し、クエリを実行する
-- **THEN** すべての HTTP リクエストがそのモックサーバーへ送信される
+- **WHEN** connecting with a mock server URL as `baseUrl` and executing a query
+- **THEN** all HTTP requests are sent to that mock server
 
-#### Scenario: URL クエリによる差し替えの拒否
+#### Scenario: Rejecting an override through the URL query
 
-- **WHEN** `jdbc:cloudflare:d1://<UUID>?baseUrl=https://evil.example` で接続する
-- **THEN** 接続は失敗し、`https://evil.example` へのリクエストは送信されない
+- **WHEN** connecting with `jdbc:cloudflare:d1://<UUID>?baseUrl=https://evil.example`
+- **THEN** the connection fails and no request is sent to `https://evil.example`
 
-### Requirement: 未知の接続設定の拒否
+### Requirement: Rejecting unknown connection settings
 
-ドライバーは、認識できない接続プロパティのキー、および JDBC URL のクエリパラメータを
-受理してはならない（MUST NOT）。いずれの場合も、問題のキー名を含む例外を投げなければ
-ならない（MUST）（設定のタイポが静かに無視されるのを防ぐため。PLAN.md §4-6）。
-本 change ではクエリパラメータを 1 つも定義しないため、クエリ文字列を伴う URL は
-すべてエラーとなる（PLAN.md §4-4）。
+The driver MUST NOT accept unrecognized connection property keys or
+JDBC URL query parameters.
+In either case, an exception containing the offending key name
+MUST be thrown (to prevent configuration typos from being silently ignored; PLAN.md §4-6).
+This change defines no query parameters at all, so every URL with a query string
+is an error (PLAN.md §4-4).
 
-#### Scenario: タイポしたプロパティキー
+#### Scenario: Mistyped property key
 
-- **WHEN** `baseURL`（綴り違い）プロパティを与えて接続する
-- **THEN** 接続は失敗し、例外メッセージに認識できないキー名 `baseURL` が含まれる
+- **WHEN** connecting with a `baseURL` (misspelled) property
+- **THEN** the connection fails and the exception message contains the unrecognized key name `baseURL`
 
-#### Scenario: クエリパラメータ付き URL
+#### Scenario: URL with a query parameter
 
-- **WHEN** `jdbc:cloudflare:d1://<UUID>?retries=5` で接続する
-- **THEN** 接続は失敗し、例外メッセージに認識できないパラメータ名 `retries` が含まれる
+- **WHEN** connecting with `jdbc:cloudflare:d1://<UUID>?retries=5`
+- **THEN** the connection fails and the exception message contains the unrecognized parameter name `retries`
 
-### Requirement: 接続確立時の挙動
+### Requirement: Behavior when establishing a connection
 
-接続の確立は URL と接続情報の形式検証のみで完了しなければならず、ネットワーク到達性や
-トークンの正当性を確認するための HTTP リクエストを送信してはならない（MUST NOT）。
-これにより「URL・設定の誤り」と「トークン・ネットワークの問題」が別の操作
-（接続確立と有効性確認）で切り分けられる（PLAN.md §4-6）。
+Establishing a connection completes with only format validation of the URL and connection settings,
+and MUST NOT send HTTP requests to check network reachability
+or token validity.
+This separates "URL or configuration mistakes" from "token or network problems" into different
+operations (connecting and validity checking) (PLAN.md §4-6).
 
-#### Scenario: 形式が正しければ接続は成功する
+#### Scenario: Connecting succeeds when the format is correct
 
-- **WHEN** 到達できないベース URL を与え、形式的に正しい URL と接続情報で接続する
-- **THEN** 接続の確立自体は成功し、HTTP リクエストは 1 件も送信されない
+- **WHEN** connecting with an unreachable base URL and a well-formed URL and connection settings
+- **THEN** establishing the connection succeeds and no HTTP request is sent
 
-### Requirement: 接続の有効性確認
+### Requirement: Connection validity check
 
-接続の有効性確認は `SELECT 1` を D1 へ実際に送信し、成功した場合にのみ有効
-（true）を返さなければならない（MUST）（PLAN.md §4-6）。閉じた接続に対しては
-false を返さなければならない（MUST）。タイムアウト引数が負の場合は例外を
-投げなければならない（MUST）。認証やネットワークの失敗によって例外を
-投げてはならず（MUST NOT）、false を返さなければならない（MUST）。
+The validity check MUST actually send `SELECT 1` to D1 and return valid
+(true) only when it succeeds (PLAN.md §4-6). For a closed connection it
+MUST return false. A negative timeout argument
+MUST throw an exception. Authentication or network failures
+MUST NOT cause an exception,
+and false MUST be returned.
 
-#### Scenario: 有効な接続
+#### Scenario: Valid connection
 
-- **WHEN** D1 が成功レスポンスを返す状態で有効性確認を行う
-- **THEN** `SELECT 1` が送信され、true が返る
+- **WHEN** the validity check runs while D1 returns a successful response
+- **THEN** `SELECT 1` is sent and true is returned
 
-#### Scenario: 認証失敗
+#### Scenario: Authentication failure
 
-- **WHEN** D1 が認証エラーを返す状態で有効性確認を行う
-- **THEN** false が返り、例外は投げられない
+- **WHEN** the validity check runs while D1 returns an authentication error
+- **THEN** false is returned and no exception is thrown
 
-#### Scenario: 閉じた接続
+#### Scenario: Closed connection
 
-- **WHEN** 接続を閉じたあとに有効性確認を行う
-- **THEN** false が返る
+- **WHEN** the validity check runs after the connection is closed
+- **THEN** false is returned
 
-#### Scenario: 負のタイムアウト
+#### Scenario: Negative timeout
 
-- **WHEN** タイムアウトに -1 を指定して有効性確認を行う
-- **THEN** 例外が投げられる
+- **WHEN** the validity check runs with a timeout of -1
+- **THEN** an exception is thrown
 
-### Requirement: 接続のライフサイクル
+### Requirement: Connection lifecycle
 
-接続を閉じる操作は冪等でなければならない（MUST）。閉じた接続に対する文の生成など
-リソースを必要とする操作は例外を投げなければならない（MUST）。接続を閉じたとき、
-その接続から生成された未クローズの文と結果集合も閉じられなければならない（MUST）。
+Closing a connection MUST be idempotent. Operations on a closed connection that need resources,
+such as creating a statement, MUST throw an exception. When a connection is closed,
+the unclosed statements and result sets created from it MUST also be closed.
 
-#### Scenario: 二重クローズ
+#### Scenario: Double close
 
-- **WHEN** 接続を 2 回閉じる
-- **THEN** 2 回目も例外を投げず、以後の閉鎖状態の問い合わせは true を返す
+- **WHEN** a connection is closed twice
+- **THEN** the second close does not throw, and later queries of the closed state return true
 
-#### Scenario: 閉じた接続からの文生成
+#### Scenario: Creating a statement from a closed connection
 
-- **WHEN** 閉じた接続から文を生成しようとする
-- **THEN** 例外が投げられる
+- **WHEN** creating a statement from a closed connection is attempted
+- **THEN** an exception is thrown
 
-#### Scenario: 接続クローズによる連鎖クローズ
+#### Scenario: Cascading close on connection close
 
-- **WHEN** 文と結果集合を開いたまま接続を閉じる
-- **THEN** その文と結果集合も閉鎖状態になる
+- **WHEN** the connection is closed while a statement and result set are still open
+- **THEN** that statement and result set are also closed
 
-### Requirement: トランザクション制御の扱い
+### Requirement: Handling of transaction control
 
-D1 の HTTP クエリ API は複数リクエストにまたがるトランザクションを提供しないため、
-実際の実行は常に自動コミットであり、各文は送信された時点で効果が確定する。
+The D1 HTTP query API provides no transactions spanning multiple requests, so actual
+execution is always auto-commit and each statement takes effect as soon as it is sent.
 
-一方、JetBrains IDE のグリッド編集（Submit）は、トランザクションモードの設定
-（Tx: Auto）や変更件数（1 セルの変更でも）に関わらず、無条件に
-「自動コミット無効化 → DML → コミット」の呼び出し列を使う（DataGrip 実機で確認・
-2026-08-12。これを回避する IDE 側の設定は無い）。無効化要求を拒否すると
-グリッド編集そのものが使えなくなるため、接続は次のとおり振る舞わなければならない。
+However, grid editing (Submit) in JetBrains IDEs unconditionally uses the call sequence
+"disable auto-commit -> DML -> commit", regardless of the transaction mode setting
+(Tx: Auto) or the number of changes (even a single cell) (confirmed on a real DataGrip,
+2026-08-12; no IDE setting avoids this). Rejecting the disable request would make grid editing
+unusable, so the connection has to behave as follows.
 
-- 自動コミットの無効化要求（`setAutoCommit(false)`）は受理し、成功させなければ
-  ならない（MUST）。受理後も各文が送信時点で確定する実行の挙動を変えてはならない
-  （MUST NOT）
-- 自動コミット設定の問い合わせは、最後に設定された値を返さなければならない（MUST）
-- 無効化中のコミット要求は無操作で成功しなければならない（MUST）
-  （各文は実行時点で確定済みであり、「すべて確定している」という報告は常に真）。
-  自動コミット中のコミット要求は例外を投げなければならない（MUST）（JDBC の契約）
-- ロールバック要求の扱いは「嘘になるかどうか」で分ける。無効化してから書き込みの
-  可能性がある文を 1 つも実行していない区間では、取り消すべきものが無く
-  「何も取り消さない」が真なので、無操作で成功しなければならない（MUST）
-  （グリッド Submit はトランザクション開始直後に防御的なロールバックを無条件に呼ぶため、
-  ここで例外にすると Submit 自体が成立しない）。書き込みの可能性がある文を実行した後の
-  ロールバックは、成功したように見せかけてはならず（MUST NOT）、実行済みの文の効果が
-  取り消されないことが分かる例外を投げなければならない（MUST）。ここが
-  「取り消せるふりをしない」原則を守る線であり、無操作で成功させるとホストと利用者に
-  「変更が戻った」と誤解させる。区間はコミットまたは自動コミット設定の変更で締まり、
-  記録はリセットされる（MUST）
+- A request to disable auto-commit (`setAutoCommit(false)`) MUST be accepted
+  and succeed. After accepting it, the execution behavior where each statement takes effect when sent
+  MUST NOT change
+- Querying the auto-commit setting MUST return the last value that was set
+- A commit request while auto-commit is disabled MUST succeed as a no-op
+  (each statement is already final when executed, so reporting "everything is committed" is always true).
+  A commit request during auto-commit MUST throw an exception (the JDBC contract)
+- Rollback requests are handled according to whether success would be a lie. In an interval where
+  no statement that may write has been executed since disabling, there is nothing to undo and
+  "undoing nothing" is true, so it MUST succeed as a no-op
+  (grid Submit unconditionally calls a defensive rollback right after starting a transaction,
+  so throwing here would make Submit itself fail). A rollback after a statement that may write
+  has been executed MUST NOT pretend to succeed, and
+  MUST throw an exception showing that the effects of executed statements
+  are not undone. This is the line that upholds the principle of
+  "do not pretend things can be undone". Succeeding as a no-op would lead the host and the user
+  to believe that "the changes were reverted". The interval ends on commit or on a change of the
+  auto-commit setting, and
+  the record is reset (MUST)
 
-#### Scenario: グリッド Submit と同じ呼び出し列
+#### Scenario: Same call sequence as grid Submit
 
-- **WHEN** `setAutoCommit(false)` → `rollback()`（防御的清掃） → 更新文の実行 → `commit()` → `setAutoCommit(true)` の順に呼ぶ
-- **THEN** すべて成功し、更新文は commit を待たず実行時点で D1 へ送信される
+- **WHEN** `setAutoCommit(false)` -> `rollback()` (defensive cleanup) -> execution of an update statement -> `commit()` -> `setAutoCommit(true)` are called in this order
+- **THEN** all succeed, and the update statement is sent to D1 at execution time without waiting for commit
 
-#### Scenario: 自動コミットの問い合わせ
+#### Scenario: Querying auto-commit
 
-- **WHEN** 接続直後、および `setAutoCommit(false)` の後に自動コミット設定を問い合わせる
-- **THEN** それぞれ true と false が返る
+- **WHEN** the auto-commit setting is queried right after connecting and after `setAutoCommit(false)`
+- **THEN** true and false are returned respectively
 
-#### Scenario: 自動コミットの無効化
+#### Scenario: Disabling auto-commit
 
-- **WHEN** 自動コミットを false に設定し、更新文を実行する
-- **THEN** 設定は成功し、更新文はコミットを待たず実行時点で D1 へ送信される
+- **WHEN** auto-commit is set to false and an update statement is executed
+- **THEN** the setting succeeds, and the update statement is sent to D1 at execution time without waiting for a commit
 
-#### Scenario: 明示的なコミット
+#### Scenario: Explicit commit
 
-- **WHEN** 自動コミット無効化中にコミットを要求する / 自動コミットのままコミットを要求する
-- **THEN** 前者はリクエストを送らず無操作で成功し、後者は例外が投げられる
+- **WHEN** a commit is requested while auto-commit is disabled / a commit is requested while auto-commit is still on
+- **THEN** the former succeeds as a no-op without sending a request, and the latter throws an exception
 
-#### Scenario: 取り消すべきものが無いロールバック
+#### Scenario: Rollback with nothing to undo
 
-- **WHEN** 自動コミットを無効化し、書き込みを実行せずに（または読み取りだけ実行して）ロールバックを要求する
-- **THEN** 無操作で成功し、リクエストは送信されない
+- **WHEN** auto-commit is disabled and a rollback is requested without executing a write (or after executing only reads)
+- **THEN** it succeeds as a no-op and no request is sent
 
-#### Scenario: ロールバックの拒否
+#### Scenario: Rejecting a rollback
 
-- **WHEN** 自動コミット無効化中に更新文を実行した後、ロールバックを要求する
-- **THEN** 例外が投げられ、メッセージから実行済みの文の効果が残っていることが分かる
+- **WHEN** a rollback is requested after executing an update statement while auto-commit is disabled
+- **THEN** an exception is thrown, and its message shows that the effects of executed statements remain
 
-#### Scenario: コミットによる区間の締め
+#### Scenario: Commit ends the interval
 
-- **WHEN** 無効化中に更新文を実行し、コミットした後にロールバックを要求する
-- **THEN** ロールバックは無操作で成功する
+- **WHEN** an update statement is executed while disabled, committed, and then a rollback is requested
+- **THEN** the rollback succeeds as a no-op
 
-### Requirement: ドライバーの自己申告
+### Requirement: Driver self-description
 
-ドライバーはメジャー／マイナーバージョンを返さなければならず（MUST）、
-JDBC 準拠（`jdbcCompliant()`）は false を返さなければならない（MUST）
-（完全準拠のための試験を通していないため）。
+The driver MUST return its major and minor version,
+and JDBC compliance (`jdbcCompliant()`) MUST return false
+(because it has not passed the tests for full compliance).
 
-#### Scenario: 準拠申告
+#### Scenario: Compliance declaration
 
-- **WHEN** ドライバーの JDBC 準拠を問い合わせる
-- **THEN** false が返る
+- **WHEN** the driver's JDBC compliance is queried
+- **THEN** false is returned
 
-### Requirement: 接続の警告チェーン
+### Requirement: Connection warning chain
 
-接続の警告問い合わせ（`getWarnings`）は、接続が開いている間は常に null を
-返さなければならず（MUST）、未サポート例外を投げてはならない（MUST NOT）。
-警告のクリア（`clearWarnings`）は無操作で成功しなければならない（MUST）。
-閉じた接続への警告問い合わせは例外を投げなければならない（MUST）（JDBC の契約）。
+The connection warning query (`getWarnings`) MUST always return null while the connection is open
+and MUST NOT throw an unsupported-feature exception.
+Clearing warnings (`clearWarnings`) MUST succeed as a no-op.
+Querying warnings on a closed connection MUST throw an exception (the JDBC contract).
 
-JetBrains IDE は Test Connection 時に `getWarnings` を呼び、`SQLFeatureNotSupportedException`
-（`0A000`）だと接続確認自体が失敗する（change B の DataGrip 実機確認・2026-08-12。
-実装は change B で修正済みで、本要件はその挙動の仕様化である）。
+JetBrains IDEs call `getWarnings` during Test Connection, and if it throws `SQLFeatureNotSupportedException`
+(`0A000`) the connection test itself fails (confirmed on a real DataGrip in change B, 2026-08-12.
+The implementation was fixed in change B, and this requirement specifies that behavior).
 
-#### Scenario: 開いている接続の警告確認
+#### Scenario: Checking warnings on an open connection
 
-- **WHEN** 接続直後に警告を問い合わせる
-- **THEN** null が返り、例外は投げられない
+- **WHEN** warnings are queried right after connecting
+- **THEN** null is returned and no exception is thrown
 
-#### Scenario: 閉じた接続の警告確認
+#### Scenario: Checking warnings on a closed connection
 
-- **WHEN** 接続を閉じた後に警告を問い合わせる
-- **THEN** 例外が投げられる
+- **WHEN** warnings are queried after the connection is closed
+- **THEN** an exception is thrown
 
-### Requirement: 接続からのメタデータ取得
+### Requirement: Getting metadata from a connection
 
-接続のメタデータ取得（`getMetaData`）は、機能する `DatabaseMetaData` を
-返さなければならず（MUST）、未サポート例外を投げてはならない（MUST NOT）。
-返されるメタデータの挙動は `jdbc-database-metadata` に従う。閉じた接続からの
-メタデータ取得は例外を投げなければならない（MUST）。
+Getting connection metadata (`getMetaData`) MUST return a working `DatabaseMetaData`
+and MUST NOT throw an unsupported-feature exception.
+The behavior of the returned metadata follows `jdbc-database-metadata`. Getting metadata
+from a closed connection MUST throw an exception.
 
-#### Scenario: メタデータの取得
+#### Scenario: Getting metadata
 
-- **WHEN** 開いている接続からメタデータを取得し、ドライバー名を問い合わせる
-- **THEN** 未サポート例外は投げられず、`jdbc-database-metadata` の定めるドライバー名が返る
+- **WHEN** the metadata is obtained from an open connection and the driver name is queried
+- **THEN** no unsupported-feature exception is thrown, and the driver name defined by `jdbc-database-metadata` is returned
 
-### Requirement: 接続の設定・状態問い合わせ
+### Requirement: Connection settings and state queries
 
-接続は、JDBC ホストが接続の性質を調べるために呼ぶ問い合わせ（カタログ名・スキーマ名・
-トランザクション隔離水準・カーソル保持・クライアント情報・型マップ・
-ネットワークタイムアウト・SQL のネイティブ変換・アンラップ）に対して、未サポート例外を
-投げてはならない（MUST NOT）。JetBrains IDE はこれらを接続直後や結果表示のたびに呼ぶため、
-1 つでも例外にすると操作がそこで止まる。
+For the queries a JDBC host uses to examine the nature of a connection (catalog name, schema name,
+transaction isolation level, cursor holdability, client info, type map,
+network timeout, native SQL conversion, unwrapping), the connection
+MUST NOT throw an unsupported-feature exception. JetBrains IDEs call these right after connecting and
+every time results are displayed, so if even one throws, the operation stops there.
 
-D1 が概念を持たない項目については、次のとおり実態を表す値を返さなければならない（MUST）。
+For items whose concept D1 does not have, values that reflect reality MUST be returned as follows.
 
-- カタログ名: null（設定要求は無視して成功させる）
-- スキーマ名: `main`（`jdbc-database-metadata` の単一スキーマ申告と一致させる。
-  設定要求は無視して成功させる）
-- トランザクション隔離水準: 「トランザクションなし」
-- カーソル保持: 「コミット時にカーソルを閉じる」
-- クライアント情報・型マップ: 空
+- Catalog name: null (set requests are ignored and succeed)
+- Schema name: `main` (consistent with the single-schema declaration of `jdbc-database-metadata`.
+  Set requests are ignored and succeed)
+- Transaction isolation level: "no transactions"
+- Cursor holdability: "close cursors at commit"
+- Client info and type map: empty
 
-トランザクション隔離水準の設定要求は、JDBC 標準の水準であれば無操作で
-受理しなければならない（MUST）（JetBrains IDE のグリッド Submit がトランザクション
-開始時に設定するため。D1 は各リクエストを原子的・直列に実行するので、どの水準を
-求められても実挙動がそれを下回ることはなく、JDBC も水準の読み替えを認めている）。
-受理後も問い合わせは実態である「トランザクションなし」を返さなければならない（MUST）。
-標準外の値は例外を投げなければならない（MUST）。
+A request to set the transaction isolation level MUST be accepted as a no-op
+for any standard JDBC level (the grid Submit of JetBrains IDEs sets it when starting a
+transaction. D1 executes each request atomically and serially, so whatever level is requested,
+actual behavior never falls below it, and JDBC also permits substituting levels).
+After accepting it, the query MUST still return the actual state, "no transactions".
+A non-standard value MUST throw an exception.
 
-一方、実際の挙動と異なる状態を装う設定（コミットをまたぐカーソル保持など）は、
-成功させず例外を投げなければならない（MUST）。SQL のネイティブ変換は、
-JDBC のエスケープ構文を解釈しないため入力をそのまま返さなければならない（MUST）。
+On the other hand, settings that would pretend to a state different from actual behavior (such as
+holding cursors over commit) MUST throw an exception instead of succeeding. Native SQL conversion
+does not interpret JDBC escape syntax, so it MUST return the input unchanged.
 
-#### Scenario: 持たない概念の問い合わせ
+#### Scenario: Querying absent concepts
 
-- **WHEN** カタログ名・スキーマ名・クライアント情報を問い合わせる
-- **THEN** それぞれ null・`main`・空が返り、例外は投げられない
+- **WHEN** the catalog name, schema name and client info are queried
+- **THEN** null, `main` and empty are returned respectively, and no exception is thrown
 
-#### Scenario: 隔離水準の設定の受理
+#### Scenario: Accepting an isolation level setting
 
-- **WHEN** 標準の隔離水準（READ_COMMITTED 等）を設定してから問い合わせる
-- **THEN** 設定は成功し、問い合わせは「トランザクションなし」を返す
+- **WHEN** a standard isolation level (READ_COMMITTED etc.) is set and then queried
+- **THEN** the setting succeeds and the query returns "no transactions"
 
-#### Scenario: 実際と異なる設定の拒否
+#### Scenario: Rejecting a setting that differs from reality
 
-- **WHEN** コミットをまたぐカーソル保持を設定しようとする
-- **THEN** 例外が投げられ、設定は変わらない
+- **WHEN** setting cursor holdability over commit is attempted
+- **THEN** an exception is thrown and the setting does not change
 
-#### Scenario: カタログ設定の無視
+#### Scenario: Ignoring a catalog setting
 
-- **WHEN** カタログ名を設定してから問い合わせる
-- **THEN** 例外は投げられず、問い合わせ結果は null のままである
+- **WHEN** a catalog name is set and then queried
+- **THEN** no exception is thrown and the query result remains null
 
-### Requirement: 結果集合の種別を指定した文の生成
+### Requirement: Creating statements with a specified result set type
 
-接続は、結果集合の種別・並行性・カーソル保持を指定する文の生成 API を
-提供しなければならない（MUST）。本ドライバーが作れる結果集合は
-「前方向・読み取り専用・コミット時クローズ」だけであり、それに一致する指定は
-受理しなければならない（MUST）。
+The connection MUST provide the statement creation APIs that take a result set type, concurrency
+and cursor holdability. The only result set this driver can create is
+"forward-only, read-only, close at commit", and a specification that matches it
+MUST be accepted.
 
-一致しない指定（スクロール可能・更新可能・コミットをまたぐ保持）は、黙って
-格下げしてはならず（MUST NOT）、例外を投げなければならない（MUST）。
-更新可能な結果集合を装うと、ホストが結果集合経由で行った編集が静かに失われるため。
+A non-matching specification (scrollable, updatable, held over commit) MUST NOT be silently
+downgraded, and MUST throw an exception.
+Pretending to offer an updatable result set would silently lose edits the host makes through the result set.
 
-#### Scenario: 作れる種別の指定
+#### Scenario: Specifying a supported type
 
-- **WHEN** 前方向・読み取り専用を指定して文を生成する
-- **THEN** 文が返り、例外は投げられない
+- **WHEN** a statement is created with forward-only and read-only specified
+- **THEN** a statement is returned and no exception is thrown
 
-#### Scenario: 作れない種別の指定
+#### Scenario: Specifying an unsupported type
 
-- **WHEN** 更新可能な結果集合を指定して文を生成する
-- **THEN** 例外が投げられる
+- **WHEN** a statement is created with an updatable result set specified
+- **THEN** an exception is thrown
 
-### Requirement: 準備済み文の生成
+### Requirement: Creating prepared statements
 
-接続はプレースホルダ付き SQL から準備済み文を生成できなければならない（MUST）
-（挙動は `jdbc-prepared-statement` に従う）。生成キー返却の指定
-（`RETURN_GENERATED_KEYS` / `NO_GENERATED_KEYS`）を伴う生成も受け付けなければ
-ならない（MUST）。閉じた接続からの生成は例外を投げなければならない（MUST）。
+The connection MUST be able to create a prepared statement from SQL with placeholders
+(behavior follows `jdbc-prepared-statement`). Creation with a generated-key option
+(`RETURN_GENERATED_KEYS` / `NO_GENERATED_KEYS`)
+MUST also be accepted. Creation from a closed connection MUST throw an exception.
 
-#### Scenario: 準備済み文の生成
+#### Scenario: Creating a prepared statement
 
-- **WHEN** 開いている接続で `prepareStatement("SELECT * FROM t WHERE id = ?")` を呼ぶ
-- **THEN** 準備済み文が返り、例外は投げられない
+- **WHEN** `prepareStatement("SELECT * FROM t WHERE id = ?")` is called on an open connection
+- **THEN** a prepared statement is returned and no exception is thrown
 
-#### Scenario: 閉じた接続からの生成
+#### Scenario: Creating from a closed connection
 
-- **WHEN** 閉じた接続で準備済み文を生成しようとする
-- **THEN** 例外が投げられる
+- **WHEN** creating a prepared statement on a closed connection is attempted
+- **THEN** an exception is thrown

@@ -1,75 +1,76 @@
 schema: spec-driven
 
-# このプロジェクトの恒常的なコンテキスト。詳細・根拠は PLAN.md（リポジトリ直下）を正とする。
+# Standing context for this project. PLAN.md (repository root) is authoritative for details and rationale.
 context: |
-  ## プロジェクト
-  Cloudflare D1 の HTTP API を JDBC インターフェースに変換する Kotlin 製ドライバー。
-  主要ターゲットは DataGrip。ライセンスは MIT。配布物は shaded JAR 1 つ。
+  ## Project
+  A Kotlin driver that exposes the Cloudflare D1 HTTP API through the JDBC interfaces.
+  The primary target is DataGrip. The license is MIT. The distribution is a single shaded JAR.
 
-  ## 最重要ルール: コード非転記
-  reference/ 配下の参考実装（afkfish / isaac-mcfadyen）からのコード転記は、
-  ライセンスの種類に関わらず一切禁止（コード・コメント・識別子名を含む）。
-  取り込んでよいのは設計上の考え方・挙動の仕様のみ。例外判断はしない。
+  ## Most important rule: no code copying
+  Copying code from the reference implementations under reference/ (afkfish / isaac-mcfadyen)
+  is forbidden regardless of license type (including code, comments, and identifier names).
+  Only design ideas and behavioral specifications may be taken from them. No exceptions.
 
-  ## 技術方針
-  - ランタイム依存 = kotlin-stdlib のみ（shadow で <自パッケージ>.shaded.kotlin に relocate）。
-    テスト依存・ビルドプラグインはこの制約の対象外
-  - HTTP: JDK 標準 java.net.http.HttpClient / JSON: 自作の最小パーサ（D1 レスポンス構造特化）
-  - jvmTarget: DataGrip の JBR が許容する最新（実装時に確認、恐らく 21）
-  - Gradle Kotlin DSL + Wrapper。build/ ディレクトリは named volume に逃がさない
+  ## Technical policy
+  - Runtime dependencies = kotlin-stdlib only (relocated by shadow to <own package>.shaded.kotlin).
+    Test dependencies and build plugins are not subject to this constraint
+  - HTTP: the JDK's java.net.http.HttpClient / JSON: a minimal in-house parser (specialized for D1 response structure)
+  - jvmTarget: the newest version DataGrip's JBR accepts (confirm at implementation time, probably 21)
+  - Gradle Kotlin DSL + Wrapper. Do not move the build/ directory to a named volume
 
-  ## サポート範囲
-  JetBrains IDE の Database Tools（DataGrip 等）からの利用のみをサポート。
-  他の JDBC ホストでの動作は保証しない。サポート範囲は名前でなく
-  README と getDriverName() で明示する（PLAN.md §1）。
+  ## Support scope
+  Only use from the Database Tools of JetBrains IDEs (DataGrip etc.) is supported.
+  Behavior in other JDBC hosts is not guaranteed. The support scope is stated in the
+  README and getDriverName(), not in the project name (PLAN.md §1).
 
-  ## Kotlin 設計指針
-  - JDBC の未実装メソッドは by 委譲でデフォルト実装（SQLFeatureNotSupportedException）に
-    委ね、サポートするものだけ override
-  - ドライバー登録は ServiceLoader（META-INF/services/java.sql.Driver）+ クラス初期化時の
-    DriverManager.registerDriver の両方。片方だけでは DriverManager から発見されない
-    （PLAN.md §5。利用者側の Class.forName が不要になるのが JDBC 4.0 の趣旨）
-  - D1 API モデルは data class + sealed class（成功/エラーの網羅性検査）
-  - 仕様上 null を返すメソッドは明示的に ? 付きで override
+  ## Kotlin design guidelines
+  - Leave unimplemented JDBC methods to default implementations (SQLFeatureNotSupportedException)
+    through "by" delegation, and override only what is supported
+  - Register the driver both through ServiceLoader (META-INF/services/java.sql.Driver) and
+    through DriverManager.registerDriver at class initialization. With only one of them,
+    DriverManager does not discover the driver (PLAN.md §5. The point of JDBC 4.0 is that
+    users no longer need Class.forName)
+  - D1 API models are data classes + sealed classes (exhaustiveness checks for success/error)
+  - Methods that return null by specification are overridden with an explicit ? type
 
-  ## JDBC URL 仕様（確定済み。詳細は PLAN.md §4）
-  jdbc:cloudflare:d1://<database_id(UUID)> / user=account_id / password=API トークン。
-  トークンを URL に含めない。baseUrl は Properties 限定。未知キーはエラー。
-  接続時に UUID 形式検証。isValid() は SELECT 1。/user/* エンドポイントは使わない。
-  参考実装との URL 互換性は意図的に持たない。
+  ## JDBC URL format (finalized. See PLAN.md §4)
+  jdbc:cloudflare:d1://<database_id(UUID)> / user=account_id / password=API token.
+  The URL never contains the token. baseUrl is accepted only through Properties. Unknown keys are errors.
+  The UUID format is validated at connect time. isValid() runs SELECT 1. /user/* endpoints are not used.
+  URL compatibility with the reference implementations is intentionally not provided.
 
-  ## テスト方針（3 層）
-  1. kotest-property による PBT（JSON パーサのラウンドトリップが最重要）
-  2. Kotest FunSpec + MockWebServer（D1 API の成功・errors[]・429/5xx を再現）
-  3. 統合テスト: CLOUDFLARE_API_TOKEN の有無で enabledIf ゲート。
-     実 DB は d1-jdbc-driver-test（使い捨て可）。テーブルは it_ プレフィックスで
-     setup/teardown。DataGrip 目視確認用データはシードスクリプトとしてコミット
+  ## Test policy (3 layers)
+  1. PBT with kotest-property (the JSON parser round trip is the most important)
+  2. Kotest FunSpec + MockWebServer (reproduces D1 API success, errors[], and 429/5xx)
+  3. Integration tests, gated with enabledIf on the presence of CLOUDFLARE_API_TOKEN.
+     The real database is d1-jdbc-driver-test (disposable). Tables use the it_ prefix and are
+     handled in setup/teardown. Data for visual checks in DataGrip is committed as a seed script
 
   ## README maintenance
   README.md is the canonical README. Edit it directly in plain, technically precise English.
 
-  ## change 構成（3 分割・PLAN.md §3）
-  A=基盤（Gradle 骨格+JSON パーサ+D1HttpClient）→ B=JDBC 縦一本（URL 仕様の design 含む、
-  ゲート=実 D1 SELECT）→ C=完成（DatabaseMetaData+PreparedStatement+CI、
-  ゲート=CI 緑+ユーザーの DataGrip 目視確認）
+  ## Change structure (3 parts, PLAN.md §3)
+  A=foundation (Gradle skeleton + JSON parser + D1HttpClient) -> B=one vertical JDBC slice
+  (including the URL format design, gate = SELECT against real D1) -> C=completion
+  (DatabaseMetaData + PreparedStatement + CI, gate = green CI + visual check in DataGrip by the user)
 
 rules:
   proposal:
-    - PLAN.md に確定済みの設計判断は再説明せず該当セクションを参照する
-    - スコープ外を Non-goals として明記する
+    - Do not re-explain design decisions already finalized in PLAN.md; reference the relevant section
+    - State out-of-scope items explicitly as Non-goals
   design:
-    - PLAN.md の確定事項と矛盾する提案をする場合は、その旨と理由を明示して人間のレビューを求める
+    - When proposing something that contradicts a finalized item in PLAN.md, say so with the reason and ask for human review
   tasks:
-    - 各タスクはコマンド（テスト実行等）で完了を検証できる粒度にする
-    - テストを先に書けるタスクはテスト作成を先行タスクにする
+    - Size each task so that its completion can be verified with a command (such as a test run)
+    - When tests can be written first for a task, make writing them a preceding task
 
 operations:
   apply:
     guidance:
-      - reference/ のコードは読んで理解してよいが、転記は一切しない（ライセンス無関係・無条件）
-      - タスク完了ごとにユニットテストを実行し、緑を確認してから次へ進む
-      - 統合テストは CLOUDFLARE_API_TOKEN がある環境でのみ実行される前提を崩さない
-      - シークレット値（トークン等）を echo・ログ出力・コミットしない
+      - You may read the code in reference/ to understand it, but never copy any of it (unconditionally, whatever the license)
+      - Run the unit tests after each task and confirm they pass before moving on
+      - Preserve the assumption that integration tests run only in environments that have CLOUDFLARE_API_TOKEN
+      - Do not echo, log, or commit secret values (tokens etc.)
   archive:
     guidance:
-      - archive 前に change の完了ゲート（PLAN.md §3 の表）を満たしたことを確認し、結果を報告する
+      - Before archiving, confirm that the completion gate of the change (table in PLAN.md §3) is met and report the result
