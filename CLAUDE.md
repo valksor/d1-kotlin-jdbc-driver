@@ -1,51 +1,51 @@
 # CLAUDE.md
 
-Cloudflare D1 向け Kotlin 製 JDBC ドライバー（MIT ライセンス・新規実装）。
-計画の全体像と確定済みの設計判断は [PLAN.md](PLAN.md) を正とする。
-開発は OpenSpec（`/opsx:*` コマンド）によるスペック駆動で進める。恒常規約は
-`openspec/config.yaml` の `context:` にも記載してある。
+A JDBC driver for Cloudflare D1 written in Kotlin (MIT license, new implementation).
+[PLAN.md](PLAN.md) is authoritative for the overall plan and the settled design decisions.
+Development is spec-driven with OpenSpec (`/opsx:*` commands). The standing conventions are
+also recorded in `context:` in `openspec/config.yaml`.
 
-## 最重要ルール: reference/ からのコード転記禁止
+## Most important rule: never copy code from reference/
 
-`reference/` 配下は参考実装（afkfish / isaac-mcfadyen の d1-jdbc-driver）の read-only clone。
+Everything under `reference/` is a read-only clone of reference implementations (the d1-jdbc-driver projects by afkfish / isaac-mcfadyen).
 
-- **コード・コメント・識別子名の転記は、ライセンスの種類に関わらず一切禁止**
-- 「短いから」「この部分は緩いライセンスだから」等の例外判断はしない
-- 読んで理解してよいのは設計上の考え方・挙動の仕様のみ（リトライ条件、PRAGMA 横取り、
-  内部テーブル除外、meta フィールドと JDBC API の対応付けなど）。コードは常にゼロから書く
-- `reference/` は gitignore 対象。コミットに含めない
+- **Copying code, comments, or identifier names is completely forbidden, whatever the license**
+- Make no exceptions such as "it is short" or "this part has a permissive license"
+- You may read and understand only design ideas and behavioral specifications (retry conditions, PRAGMA interception,
+  internal table exclusion, mapping between meta fields and the JDBC API, and so on). Always write code from scratch
+- `reference/` is gitignored. Do not include it in commits
 
-## 環境
+## Environment
 
-- devcontainer（JDK 21 + Node）内で作業する。Gradle は Wrapper を使う（`./gradlew`）
-- 接続情報は環境変数 `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` /
-  `CLOUDFLARE_D1_DATABASE_ID`（`/tmp/d1-secrets.env` から `.bashrc` 経由で伝播）
-- **シークレット値を echo・ログ・テストコード・コミットに出さない**
-- 統合テストは `CLOUDFLARE_API_TOKEN` の有無で自動ゲート（Kotest `enabledIf`）。
-  実 DB `d1-jdbc-driver-test` は統合テスト専用アカウント内の使い捨て DB で、
-  テーブル作成・削除は自由。テスト用テーブルは `it_` プレフィックスを付け teardown で消す
-- トークンは Account API Token。ドライバー実装では `/accounts/` 配下の D1 API のみを使い、
-  `/user/*` 系エンドポイントは呼ばない（PLAN.md §4-3）
-- **コミットは未署名で行う**（署名鍵はコンテナに無い。ホスト側の `/resign-commits` スキルで
-  push 前に一括再署名する。詳細は [docs/host-setup.md](docs/host-setup.md)）。
-  **`git push` は実行しない**（ユーザーが明示的に行う）
+- Work inside the devcontainer (JDK 21 + Node). Use the Gradle Wrapper (`./gradlew`)
+- Connection settings are the environment variables `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` /
+  `CLOUDFLARE_D1_DATABASE_ID` (propagated from `/tmp/d1-secrets.env` through `.bashrc`)
+- **Never put secret values in echo output, logs, test code, or commits**
+- Integration tests are gated automatically on the presence of `CLOUDFLARE_API_TOKEN` (Kotest `enabledIf`).
+  The real DB `d1-jdbc-driver-test` is a disposable DB in an account dedicated to integration tests, and
+  you may create and drop tables freely. Give test tables the `it_` prefix and drop them in teardown
+- The token is an Account API Token. The driver implementation uses only the D1 API under `/accounts/` and
+  does not call `/user/*` endpoints (PLAN.md §4-3)
+- **Commit unsigned** (the container has no signing key. Commits are re-signed in one batch before push with the
+  host-side `/resign-commits` skill. See [docs/host-setup.md](docs/host-setup.md) for details).
+  **Do not run `git push`** (the user does it explicitly)
 
 ## README maintenance
 
 `README.md` is the canonical README. Edit it directly in plain, technically precise English.
 
-## ビルド・テスト
+## Build and test
 
-- ユニットテスト + PBT: `./gradlew test`（常時実行可能。ネットワーク不要）
-- 配布物: `./gradlew shadowJar` → `build/libs/*-all.jar`（ホストの DataGrip から参照される。
-  `build/` を volume に移動しない）
-- shadowJar 後は relocation を検証する（JAR 内に `kotlin/` 直下のクラスが残っていないこと）
+- Unit tests + PBT: `./gradlew test` (can always run; no network needed)
+- Distribution: `./gradlew shadowJar` → `build/libs/*-all.jar` (the host's DataGrip reads it.
+  Do not move `build/` to a volume)
+- After shadowJar, verify relocation (no classes directly under `kotlin/` remain in the JAR)
 
-## 設計の要点（詳細は PLAN.md §4–5）
+## Design essentials (see PLAN.md §4–5 for details)
 
-- ランタイム依存は kotlin-stdlib のみ。新しいランタイム依存の追加は禁止
-  （テスト依存・ビルドプラグインは対象外）
-- JDBC URL: `jdbc:cloudflare:d1://<database_id>` / user=account_id / password=API トークン。
-  トークンを URL に含める仕様にしない
-- 未実装 JDBC メソッドは `by` 委譲で `SQLFeatureNotSupportedException` に委ねる。
-  ドライバー登録は ServiceLoader のみ
+- The only runtime dependency is kotlin-stdlib. Adding a new runtime dependency is forbidden
+  (test dependencies and build plugins are out of scope)
+- JDBC URL: `jdbc:cloudflare:d1://<database_id>` / user=account_id / password=API token.
+  Do not design the token to be part of the URL
+- Delegate unimplemented JDBC methods with `by` so they throw `SQLFeatureNotSupportedException`.
+  Register the driver through ServiceLoader only

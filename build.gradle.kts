@@ -10,7 +10,7 @@ plugins {
 group = "dev.thinkami"
 version = "0.0.3"
 
-/** relocation 先。JAR の中身とこの値がずれないよう 1 箇所で持つ。 */
+/** Relocation target. Kept in one place so it cannot drift from the JAR contents. */
 val shadedPackage = "dev.thinkami.d1jdbc.shaded"
 
 repositories {
@@ -18,7 +18,7 @@ repositories {
 }
 
 dependencies {
-    // ランタイム依存は kotlin-stdlib のみ（PLAN.md §1）。Kotlin プラグインが暗黙に追加する。
+    // kotlin-stdlib is the only runtime dependency (PLAN.md §1). The Kotlin plugin adds it implicitly.
     testImplementation(libs.kotest.runner.junit5)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotest.property)
@@ -41,10 +41,10 @@ tasks.test {
 }
 
 /**
- * DataGrip 目視確認用のシード投入ツール。
+ * Seeding tool for visual checks in DataGrip.
  *
- * 配布 JAR にもテストにも混ぜたくないので独立したソースセットに置き、
- * ドライバー本体だけを見えるようにする。
+ * Lives in its own source set so it ends up in neither the distribution JAR nor the tests,
+ * and sees only the driver itself.
  */
 val seed = sourceSets.create("seed") {
     compileClasspath += sourceSets.main.get().output
@@ -52,29 +52,29 @@ val seed = sourceSets.create("seed") {
 }
 
 tasks.register<JavaExec>("seedD1") {
-    description = "seed.sql を実 D1 へ投入する（接続情報の環境変数が無い場合はスキップする）"
+    description = "Loads seed.sql into real D1 (skips if the connection environment variables are missing)"
     group = "application"
     classpath = seed.runtimeClasspath
     mainClass.set("dev.thinkami.d1jdbc.seed.SeedD1Kt")
     args(layout.projectDirectory.file("seed.sql").asFile.path)
-    // 接続情報は環境変数から伝播させる。ビルドスクリプトでは値に触れない。
+    // Connection settings pass through environment variables. The build script never touches the values.
     environment(System.getenv())
 }
 
 /**
- * shaded JAR の relocate 漏れを検出する。
- * DataGrip 等の Kotlin 製ホストと stdlib が衝突しないことが配布物の前提のため、機械的に検証する。
+ * Detects classes that the shaded JAR failed to relocate.
+ * The distribution must not clash with the stdlib of Kotlin-based hosts such as DataGrip, so check mechanically.
  */
 abstract class VerifyShadowRelocation : DefaultTask() {
 
     @get:InputFile
     abstract val jarFile: RegularFileProperty
 
-    /** JAR に残っていてはならないクラスエントリの接頭辞。 */
+    /** Class entry prefixes that must not remain in the JAR. */
     @get:Input
     abstract val forbiddenPrefixes: ListProperty<String>
 
-    /** relocate 済みクラスが置かれる接頭辞。1 つも無ければ relocation 設定が効いていない。 */
+    /** Prefix of the relocated classes. If none exist, the relocation settings are not taking effect. */
     @get:Input
     abstract val relocatedPrefix: Property<String>
 
@@ -97,31 +97,31 @@ abstract class VerifyShadowRelocation : DefaultTask() {
 
         if (offenders.isNotEmpty()) {
             throw GradleException(
-                "relocate されていないクラスが " + jar.name + " に " + offenders.size + " 件残っています: " +
+                "Unrelocated classes remain in " + jar.name + " (count: " + offenders.size + "): " +
                     offenders.take(10).joinToString(", "),
             )
         }
         if (relocatedCount == 0) {
             throw GradleException(
-                relocated + " 配下のクラスが " + jar.name + " にありません（relocation 設定が効いていません）",
+                "No classes under " + relocated + " in " + jar.name + " (relocation is not taking effect)",
             )
         }
-        logger.lifecycle("relocation 検証 OK: " + jar.name + " / relocate 済みクラス " + relocatedCount + " 件")
+        logger.lifecycle("Relocation check OK: " + jar.name + " / relocated classes: " + relocatedCount)
     }
 }
 
 /**
- * 配布 JAR だけでドライバーが発見されることを検証する。
+ * Verifies that the driver is discoverable from the distribution JAR alone.
  *
- * DataGrip は Custom JAR を classpath に置くだけで Driver class を自動検出する前提のため、
- * サービス登録ファイルの生存と ServiceLoader での発見可能性を機械的に確かめる。
+ * DataGrip is expected to detect the Driver class just by putting the custom JAR on the classpath,
+ * so mechanically check that the service file survives and ServiceLoader finds the driver.
  */
 abstract class VerifyServiceRegistration : DefaultTask() {
 
     @get:InputFile
     abstract val jarFile: RegularFileProperty
 
-    /** 検証するサービスの型名。 */
+    /** Type name of the service to verify. */
     @get:Input
     abstract val serviceType: Property<String>
 
@@ -133,23 +133,23 @@ abstract class VerifyServiceRegistration : DefaultTask() {
 
         val declared = ZipFile(jar).use { zip ->
             val entry = zip.getEntry(entryName)
-                ?: throw GradleException("$entryName が ${jar.name} にありません")
+                ?: throw GradleException("$entryName is missing from ${jar.name}")
             zip.getInputStream(entry).bufferedReader().readLines()
                 .map { it.substringBefore('#').trim() }
                 .filter { it.isNotEmpty() }
         }
         if (declared.size != 1) {
-            throw GradleException("$entryName の記載は 1 件であるべきですが ${declared.size} 件でした: $declared")
+            throw GradleException("$entryName should list exactly 1 provider, but lists ${declared.size}: $declared")
         }
 
         val className = declared.single()
         val classEntry = className.replace('.', '/') + ".class"
         val hasClass = ZipFile(jar).use { zip -> zip.getEntry(classEntry) != null }
         if (!hasClass) {
-            throw GradleException("$entryName が指す $className が ${jar.name} にありません")
+            throw GradleException("$className referenced by $entryName is missing from ${jar.name}")
         }
 
-        // Gradle 自身の classpath から切り離し、JAR 単独で発見できることを確かめる。
+        // Detach from Gradle's own classpath to prove the JAR is discoverable on its own.
         val platform = ClassLoader.getPlatformClassLoader()
         URLClassLoader(arrayOf(jar.toURI().toURL()), platform).use { loader ->
             val serviceClass = Class.forName(service, false, platform)
@@ -157,21 +157,21 @@ abstract class VerifyServiceRegistration : DefaultTask() {
             val foundNames = found.map { provider -> provider.javaClass.name }
             if (foundNames != listOf(className)) {
                 throw GradleException(
-                    "${jar.name} 単独の ServiceLoader で $className が 1 件発見されませんでした: $foundNames",
+                    "ServiceLoader on ${jar.name} alone did not find exactly $className: $foundNames",
                 )
             }
         }
-        logger.lifecycle("サービス登録 OK: ${jar.name} / $service = $className")
+        logger.lifecycle("Service registration OK: ${jar.name} / $service = $className")
     }
 }
 
-/** ランタイム依存が kotlin-stdlib とその推移的依存だけであることを検証する（PLAN.md §1）。 */
+/** Verifies that runtime dependencies are only kotlin-stdlib and its transitive dependencies (PLAN.md §1). */
 abstract class VerifyRuntimeDependencies : DefaultTask() {
 
     @get:Input
     abstract val dependencyIds: ListProperty<String>
 
-    /** `group:name` 形式で許可するモジュール。 */
+    /** Allowed modules in `group:name` form. */
     @get:Input
     abstract val allowedModules: SetProperty<String>
 
@@ -184,24 +184,24 @@ abstract class VerifyRuntimeDependencies : DefaultTask() {
 
         if (unexpected.isNotEmpty()) {
             throw GradleException(
-                "ランタイム依存に kotlin-stdlib 以外が含まれています: " + unexpected.joinToString(", "),
+                "Runtime dependencies include something other than kotlin-stdlib: " + unexpected.joinToString(", "),
             )
         }
-        logger.lifecycle("ランタイム依存 OK: " + dependencyIds.get().joinToString(", "))
+        logger.lifecycle("Runtime dependencies OK: " + dependencyIds.get().joinToString(", "))
     }
 }
 
 tasks.shadowJar {
-    // KotlinModuleMetadataTransformer が重複する .kotlin_module をすべて処理できるようにする。
+    // Lets KotlinModuleMetadataTransformer process every duplicate .kotlin_module.
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
-    // kotlin-stdlib は org.jetbrains:annotations を推移的に持つため、そちらも relocate する。
+    // kotlin-stdlib pulls in org.jetbrains:annotations transitively, so relocate that too.
     relocate("kotlin", "$shadedPackage.kotlin")
     relocate("org.jetbrains", "$shadedPackage.org.jetbrains")
     relocate("org.intellij", "$shadedPackage.org.intellij")
 }
 
 val verifyShadowRelocation = tasks.register<VerifyShadowRelocation>("verifyShadowRelocation") {
-    description = "shaded JAR に relocate 漏れが無いことを検証する"
+    description = "Verifies that the shaded JAR has no unrelocated classes"
     group = "verification"
     jarFile.set(tasks.shadowJar.flatMap { it.archiveFile })
     forbiddenPrefixes.set(listOf("kotlin/", "org/jetbrains/", "org/intellij/"))
@@ -209,19 +209,19 @@ val verifyShadowRelocation = tasks.register<VerifyShadowRelocation>("verifyShado
 }
 
 val verifyServiceRegistration = tasks.register<VerifyServiceRegistration>("verifyServiceRegistration") {
-    description = "shaded JAR 単独でドライバーが ServiceLoader から発見できることを検証する"
+    description = "Verifies that ServiceLoader finds the driver from the shaded JAR alone"
     group = "verification"
     jarFile.set(tasks.shadowJar.flatMap { it.archiveFile })
     serviceType.set("java.sql.Driver")
 }
 
-// ユニットテストの常時実行と配布物の検証を分けるため、check ではなく shadowJar に紐づける。
+// Bound to shadowJar rather than check, to keep always-run unit tests separate from distribution checks.
 tasks.shadowJar {
     finalizedBy(verifyShadowRelocation, verifyServiceRegistration)
 }
 
 val verifyRuntimeDependencies = tasks.register<VerifyRuntimeDependencies>("verifyRuntimeDependencies") {
-    description = "ランタイム依存が kotlin-stdlib とその推移的依存だけであることを検証する"
+    description = "Verifies that runtime dependencies are only kotlin-stdlib and its transitive dependencies"
     group = "verification"
     dependencyIds.set(
         configurations.runtimeClasspath.flatMap { runtimeClasspath ->

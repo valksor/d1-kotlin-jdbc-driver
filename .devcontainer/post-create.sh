@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eux
 
-# SSH 接続の準備（nc は ProxyCommand の `nc localhost 2222` で必要）
+# Prepare SSH access (ProxyCommand's `nc localhost 2222` needs nc)
 sudo apt-get update
 sudo apt-get install -y netcat-openbsd
 mkdir -p ~/.ssh
@@ -12,15 +12,15 @@ if ! grep -qFf /tmp/devcontainer_projects_key.pub ~/.ssh/authorized_keys; then
 fi
 chmod 600 ~/.ssh/authorized_keys
 
-# named volume の所有者調整
+# Fix named volume ownership
 sudo chown -R "$(whoami)" ~/.claude ~/.gradle
 
-# 環境変数の伝播（containerEnv が伝わらない環境への保険）。
-# .bashrc 冒頭の「非対話シェルなら即 return」ガードより前に挿入しないと、
-# 非対話シェル（Claude のコマンド実行等）に届かないため、末尾追記ではなく先頭挿入にする
+# Propagate environment variables (a fallback where containerEnv does not reach).
+# This must be inserted before the "return if non-interactive" guard at the top of .bashrc, otherwise
+# non-interactive shells (such as Claude's command runs) miss it, so prepend instead of appending
 if ! grep -q 'devcontainer-env-begin' ~/.bashrc; then
     cat > /tmp/bashrc-env-header <<'HEADER'
-# devcontainer-env-begin（非対話シェルにも届くよう interactivity ガードより前に置く）
+# devcontainer-env-begin (placed before the interactivity guard so non-interactive shells get it too)
 export CLAUDE_CONFIG_DIR=/home/vscode/.claude
 [ -f /tmp/d1-secrets.env ] && set -a && . /tmp/d1-secrets.env && set +a
 export GIT_CONFIG_COUNT=1
@@ -35,15 +35,15 @@ HEADER
     rm -f /tmp/bashrc-env-header
 fi
 
-# VS Code の gitconfig コピーを無効化した環境でもコミットできるよう identity を明示
+# Set the identity explicitly so commits work even with VS Code's gitconfig copy disabled
 git config --global user.name "thinkAmi"
 git config --global user.email "1299734+thinkAmi@users.noreply.github.com"
 
-# 未署名コミットの push を拒否するフック（.git/config 共有によりホスト側でも有効になる）
+# Hook that rejects pushing unsigned commits (also active on the host through the shared .git/config)
 git config core.hooksPath scripts/hooks
 
-# OpenSpec CLI（Node.js は devcontainer feature で導入済み）
+# OpenSpec CLI (Node.js is installed by the devcontainer feature)
 npm install -g @fission-ai/openspec@latest
 
-# 環境変数が伝わらない起動経路への保険として設定ファイルでも無効化
+# Also disable through the config file, for launch paths where the environment variables do not reach
 openspec config set telemetry.enabled false

@@ -13,9 +13,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     esac
     unsigned=$(git log --format='%h %G? %s' $range | awk '$2 == "N"')
     if [ -n "$unsigned" ]; then
-        echo "pre-push: 未署名のコミットが含まれるため push を中止します ($local_ref):" >&2
+        echo "pre-push: aborting push because it contains unsigned commits ($local_ref):" >&2
         echo "$unsigned" >&2
-        echo "ホスト側で resign-commits を実行してから push してください" >&2
+        echo "Run resign-commits on the host, then push" >&2
         fail=1
     fi
 done

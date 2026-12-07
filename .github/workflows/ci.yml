@@ -1,8 +1,8 @@
 name: CI
 
-# ユニットテストと PBT、および配布物の検証だけを回す。
-# 統合テストは CLOUDFLARE_API_TOKEN が無い環境では Kotest の enabledIf で自動的に
-# 無効化されるため、このワークフローにはシークレットを一切設定しない（PLAN.md §2）。
+# Runs only unit tests, PBT, and distribution checks.
+# Integration tests are disabled automatically by Kotest enabledIf when CLOUDFLARE_API_TOKEN
+# is absent, so this workflow configures no secrets at all (PLAN.md §2).
 on:
   push:
     branches: ['**']
@@ -36,7 +36,7 @@ jobs:
       - name: Runtime dependency check
         run: ./gradlew verifyRuntimeDependencies
 
-      # shadowJar は relocation とサービス登録の検証タスクを finalizedBy で従える。
+      # shadowJar runs the relocation and service registration checks through finalizedBy.
       - name: Shaded JAR and distribution checks
         run: ./gradlew shadowJar
 

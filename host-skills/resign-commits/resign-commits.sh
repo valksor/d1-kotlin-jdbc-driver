@@ -5,12 +5,12 @@ usage() {
     cat <<'USAGE'
 Usage: resign-commits.sh [--check] [<base>]
 
-現在のブランチのコミットのうち、未署名のものだけを署名し直す。
-push は行わない（push はユーザーが明示的に実行する）。
+Re-signs only the unsigned commits on the current branch.
+Does not push (the user runs git push explicitly).
 
-  --check   再署名は行わず、対象コミットの署名状態の一覧だけを表示する
-  <base>    再署名範囲の起点コミット。省略時は upstream、それも無ければ
-            main / master との merge-base を使う
+  --check   do not re-sign; only list the signature status of the target commits
+  <base>    base commit of the range to re-sign. Defaults to upstream, or else
+            the merge-base with main / master
 USAGE
 }
 
@@ -24,16 +24,16 @@ for arg in "$@"; do
     esac
 done
 
-# 署名鍵はホストにしか無い設計のため、コンテナ内での実行は拒否する
+# By design only the host has the signing key, so refuse to run inside a container
 if [ -f /.dockerenv ] || [ -n "${REMOTE_CONTAINERS:-}" ] || [ "${GIT_CONFIG_KEY_0:-}" = "commit.gpgsign" ]; then
-    echo "error: このスクリプトは署名鍵のあるホスト側で実行してください（コンテナ内では実行できません）" >&2
+    echo "error: run this script on the host that has the signing key (it cannot run inside a container)" >&2
     exit 1
 fi
 
 git rev-parse --is-inside-work-tree >/dev/null
 
 if [ -n "$(git status --porcelain)" ]; then
-    echo "error: 作業ツリーが clean ではありません。commit または stash してから実行してください" >&2
+    echo "error: the working tree is not clean. Commit or stash first" >&2
     exit 1
 fi
 
@@ -52,30 +52,30 @@ if [ -z "$base" ]; then
 fi
 
 if [ -z "$base" ]; then
-    echo "error: 再署名範囲の起点を特定できません。起点コミットを引数で指定してください" >&2
+    echo "error: cannot determine the base of the re-signing range. Pass the base commit as an argument" >&2
     exit 1
 fi
 
 if [ -n "$(git rev-list --merges "$base..HEAD")" ]; then
-    echo "error: 対象範囲にマージコミットが含まれています。この範囲は自動再署名できません" >&2
+    echo "error: the target range contains a merge commit. This range cannot be re-signed automatically" >&2
     exit 1
 fi
 
-echo "対象範囲: $(git rev-parse --short "$base")..HEAD（%G? が N のコミットを再署名します）"
+echo "Target range: $(git rev-parse --short "$base")..HEAD (commits whose %G? is N will be re-signed)"
 git log --format='%h %G? %s' "$base..HEAD"
 
 total_count=$(git rev-list --count "$base..HEAD")
 unsigned_count=$(git log --format='%G?' "$base..HEAD" | grep -c '^N$' || true)
 
 if [ "$total_count" -eq 0 ]; then
-    echo "対象コミットがありません"
+    echo "No target commits"
     exit 0
 fi
 if [ "$unsigned_count" -eq 0 ]; then
-    echo "すべてのコミットが署名済みです。再署名は不要です"
+    echo "All commits are already signed. No re-signing needed"
     exit 0
 fi
-echo "未署名コミット: ${unsigned_count} / ${total_count} 件"
+echo "Unsigned commits: ${unsigned_count} / ${total_count}"
 
 if $check_only; then
     exit 0
@@ -84,10 +84,10 @@ fi
 git rebase "$base" --exec 'test "$(git log -1 --format=%G?)" != N || git commit --amend --no-edit -S'
 
 if git log --format='%G?' "$base..HEAD" | grep -q '^N$'; then
-    echo "error: 再署名後も未署名コミットが残っています" >&2
+    echo "error: unsigned commits remain after re-signing" >&2
     exit 1
 fi
 
-echo "再署名が完了しました:"
+echo "Re-signing complete:"
 git log --format='%h %G? %s' "$base..HEAD"
-echo "push は行っていません。内容を確認のうえ、明示的に git push を実行してください"
+echo "Nothing was pushed. Check the content, then run git push explicitly"

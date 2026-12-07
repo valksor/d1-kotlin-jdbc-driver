@@ -1,43 +1,43 @@
 ---
 name: resign-commits
-description: devcontainer 内で作られた未署名コミットを、ホスト側で一括再署名する。push はしない。「再署名」「resign」「署名し直して」「push 前の署名チェック」といった依頼で使う。
+description: Re-sign, in one batch on the host, the unsigned commits made inside the devcontainer. Does not push. Use for requests such as "re-sign", "resign", "sign the commits again", or "check signatures before push".
 ---
 
 # resign-commits
 
-devcontainer 運用のリポジトリでは、コンテナ内の Claude が未署名でコミットを積み、
-push 前にホスト（署名鍵のあるマシン）で再署名する。このスキルはその再署名を
-レビュー付きで実行する。
+In repositories run with a devcontainer, Claude inside the container accumulates unsigned commits, and they are
+re-signed on the host (the machine with the signing key) before push. This skill performs that re-signing
+with a review.
 
-## 前提
+## Prerequisites
 
-- ホスト側（署名鍵があるマシン）の Claude Code セッションで実行すること。
-  コンテナ内では同梱スクリプトが実行を拒否する
-- 作業ツリーが clean であること
+- Run it in a Claude Code session on the host (the machine with the signing key).
+  The bundled script refuses to run inside a container
+- The working tree is clean
 
-## 手順
+## Steps
 
-1. このスキルと同じディレクトリにある `resign-commits.sh` を `--check` 付きで実行し、
-   対象範囲と未署名コミットの一覧を確認する
-   （例: `bash ~/.claude/skills/resign-commits/resign-commits.sh --check`）
-2. 未署名コミットが無ければ「再署名は不要」と報告して終了する
-3. 未署名コミットがあれば、その範囲の変更内容を確認する
-   （`git log --stat` と、必要に応じて `git diff <base>..HEAD`）。
-   何を署名しようとしているのかをユーザーに要約して見せ、実行の確認を取る。
-   再署名 = ユーザーの鍵で内容を保証する行為なので、この確認は省略しない
-4. 承認されたら `resign-commits.sh` を引数なしで実行する（`--check` を外す）
-5. 結果（全コミットが署名済みになったこと）を報告する
+1. Run `resign-commits.sh`, located in the same directory as this skill, with `--check`, and
+   check the target range and the list of unsigned commits
+   (for example: `bash ~/.claude/skills/resign-commits/resign-commits.sh --check`)
+2. If there are no unsigned commits, report "no re-signing needed" and stop
+3. If there are unsigned commits, check the changes in that range
+   (`git log --stat` and, if needed, `git diff <base>..HEAD`).
+   Show the user a summary of what is about to be signed and get confirmation to proceed.
+   Re-signing vouches for the content with the user's key, so never skip this confirmation
+4. Once approved, run `resign-commits.sh` without arguments (drop `--check`)
+5. Report the result (that all commits are now signed)
 
-## 禁止事項
+## Prohibited
 
-- **`git push` を実行しない**。push はユーザーが明示的に行う。
-  このスキルの責務は再署名までで、意図しない公開を防ぐためにここで止める
-- 再署名の失敗時に `--no-verify` や署名の無効化で回避しない。失敗をそのまま報告する
+- **Do not run `git push`**. The user pushes explicitly.
+  This skill is responsible only up to re-signing, and stops here to prevent unintended publication
+- If re-signing fails, do not work around it with `--no-verify` or by disabling signing. Report the failure as is
 
-## 補足
+## Notes
 
-- 起点は upstream（無ければ main / master との merge-base）を自動判定する。
-  別の起点を使う場合は第 1 引数にコミットを渡す
-- 再署名は未 push コミットのハッシュを変える（既に署名済みのコミットはスキップされる）
-- 対象範囲にマージコミットがある場合、スクリプトは安全のため停止する。
-  その場合は範囲を狭めるか手動で対応する
+- The base is detected automatically: upstream, or else the merge-base with main / master.
+  To use a different base, pass a commit as the first argument
+- Re-signing changes the hashes of unpushed commits (already signed commits are skipped)
+- If the target range contains a merge commit, the script stops for safety.
+  In that case, narrow the range or handle it manually

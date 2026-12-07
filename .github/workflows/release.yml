@@ -1,12 +1,12 @@
 name: Release
 
-# バージョン変更をリリース候補として検出し、draft release を作成する（タグ不存在方式）。
-# publish は人間が GitHub UI で行う手動ゲート。publish 時点でタグが作られ、
-# immutable release として凍結される。設計判断は
-# openspec/changes/add-release-workflow/design.md（アーカイブ後は archive/ 配下）の D1〜D8 を正とする。
+# Detects a version change as a release candidate and creates a draft release (missing-tag method).
+# Publishing is a manual gate performed by a human in the GitHub UI. Publishing creates the tag
+# and freezes it as an immutable release. D1 to D8 in
+# openspec/changes/add-release-workflow/design.md (under archive/ once archived) are authoritative.
 #
-# ci.yml と同様、シークレットは一切設定しない。統合テストは
-# CLOUDFLARE_API_TOKEN が無い環境では Kotest の enabledIf で自動スキップされる。
+# As in ci.yml, no secrets are configured. Integration tests are skipped automatically
+# by Kotest enabledIf when CLOUDFLARE_API_TOKEN is absent.
 on:
   push:
     branches: [master]
@@ -17,7 +17,7 @@ permissions:
 jobs:
   release-draft:
     runs-on: ubuntu-latest
-    # draft release の作成・削除に必要な最小権限。他の job は作らない（1 job 構成）。
+    # Minimum permission needed to create and delete draft releases. No other jobs exist (single job).
     permissions:
       contents: write
 
@@ -35,26 +35,26 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
-      # version はビルド定義の書き方に依存しないよう Gradle 経由で読む（design D1）。
+      # Read the version through Gradle so it does not depend on how the build file is written (design D1).
       - name: Read project version
         id: version
         run: |
           VERSION="$(./gradlew properties --console=plain --quiet | awk '/^version:/ { print $2 }')"
           if [ -z "$VERSION" ]; then
-            echo "version を読み取れませんでした" >&2
+            echo "Could not read the version" >&2
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # タグ v<version> が既に存在する push は通常の開発 push とみなし、
-      # 以降のステップをすべてスキップして成功終了する（タグ不存在方式）。
-      # 公開リポジトリの読み取りなのでクレデンシャル不要。
+      # A push whose tag v<version> already exists is an ordinary development push:
+      # skip all following steps and succeed (missing-tag method).
+      # Reading a public repository needs no credentials.
       - name: Check whether the version is already released
         id: released
         run: |
           TAG="v${{ steps.version.outputs.version }}"
           if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
-            echo "タグ $TAG は既に存在します。リリース処理をスキップします。"
+            echo "Tag $TAG already exists. Skipping the release."
             echo "needs_release=false" >> "$GITHUB_OUTPUT"
           else
             echo "needs_release=true" >> "$GITHUB_OUTPUT"
@@ -64,31 +64,31 @@ jobs:
         if: steps.released.outputs.needs_release == 'true'
         run: ./gradlew test
 
-      # shadowJar は relocation とサービス登録の検証タスクを finalizedBy で従える。
+      # shadowJar runs the relocation and service registration checks through finalizedBy.
       - name: Shaded JAR and distribution checks
         if: steps.released.outputs.needs_release == 'true'
         run: ./gradlew shadowJar
 
-      # immutable release は publish 後にアセットを直せないため、
-      # 添付対象がちょうど 1 個であることを draft 作成前に必ず検証する（design D6）。
+      # Assets of an immutable release cannot be fixed after publishing, so always verify
+      # that there is exactly one file to attach before creating the draft (design D6).
       - name: Verify exactly one release JAR
         if: steps.released.outputs.needs_release == 'true'
         id: jar
         run: |
           JAR_COUNT="$(find build/libs -maxdepth 1 -name '*-all.jar' -type f | wc -l)"
           if [ "$JAR_COUNT" -ne 1 ]; then
-            echo "release 対象の JAR がちょうど 1 個ではありません（$JAR_COUNT 個）:" >&2
+            echo "Expected exactly one release JAR, found $JAR_COUNT:" >&2
             find build/libs -maxdepth 1 -name '*-all.jar' -type f >&2
             exit 1
           fi
           echo "path=$(find build/libs -maxdepth 1 -name '*-all.jar' -type f)" >> "$GITHUB_OUTPUT"
 
-      # 同一バージョンの draft が残っていたら削除して作り直す。draft はタグを
-      # 作らないため、タグの掃除は不要（design D2）。publish 済み Release は
-      # タグ存在チェックで既に弾かれているので、ここで触れることはない。
+      # Delete and recreate any leftover draft of the same version. A draft creates no tag,
+      # so there are no tags to clean up (design D2). Published releases are already
+      # excluded by the tag check, so they are never touched here.
       - name: Delete an existing draft for the same version
         if: steps.released.outputs.needs_release == 'true'
-        # 明示的な shell: bash は pipefail を有効にする（gh api の失敗をパイプで握り潰さない）。
+        # An explicit shell: bash enables pipefail (a gh api failure is not swallowed by the pipe).
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,11 +97,11 @@ jobs:
           gh api --paginate "repos/${{ github.repository }}/releases" \
             --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
             while read -r RELEASE_ID; do
-              echo "既存 draft (id=$RELEASE_ID) を削除します。"
+              echo "Deleting existing draft (id=$RELEASE_ID)."
               gh api --method DELETE "repos/${{ github.repository }}/releases/$RELEASE_ID"
             done
 
-      # --target で「この push の SHA」に固定する。publish 時のタグはこの SHA に作られる。
+      # --target pins the SHA of this push. The tag created at publish time points to this SHA.
       - name: Create a draft release
         if: steps.released.outputs.needs_release == 'true'
         env:

@@ -1,53 +1,53 @@
-# ホスト側セットアップ（SSH 接続・コミット署名運用）
+# Host-Side Setup (SSH Connection and Commit Signing)
 
-このリポジトリのコミット署名は「コンテナ内は未署名でコミット → push 前にホストで
-一括再署名 → ユーザーが明示的に push」という運用にしている。署名鍵・GitHub 資格情報は
-コンテナに置かない。この文書は、ホスト（mac）側で必要な 1 回きりのセットアップ
-（SSH 接続設定を含む）と日常の運用フローをまとめたもの。
+Commit signing in this repository works as follows: "commit unsigned inside the container → re-sign in one batch on
+the host before push → the user pushes explicitly". Signing keys and GitHub credentials are not placed in the
+container. This document covers the one-time setup needed on the host (mac), including the SSH connection
+settings, and the day-to-day workflow.
 
-## 全体像
+## Overview
 
 ```
-[コンテナ / Claude]  実装 → テスト → 未署名 commit（無人・何度でも）
-[ホスト / ユーザー]  /resign-commits（レビュー + 一括再署名）→ git push
-[GitHub]            Require signed commits ルールにより署名済みコミットのみ受理
+[container / Claude]  implement → test → unsigned commit (unattended, any number of times)
+[host / user]         /resign-commits (review + batch re-sign) → git push
+[GitHub]              the Require signed commits rule accepts only signed commits
 ```
 
-守りは 3 段:
+Three layers of protection:
 
-1. コンテナには署名鍵・資格情報が無い（署名も push も構造的に不可能）
-2. pre-push フックが未署名コミットの push をローカルで拒否（ホスト・コンテナ共通。
-   `core.hooksPath=scripts/hooks` は post-create.sh が設定する）
-3. GitHub のブランチルールセット（Require signed commits）がサーバー側で強制
+1. The container has no signing key or credentials (signing and pushing are structurally impossible)
+2. The pre-push hook rejects pushing unsigned commits locally (on both host and container;
+   post-create.sh sets `core.hooksPath=scripts/hooks`)
+3. The GitHub branch ruleset (Require signed commits) enforces it on the server side
 
-## 初回セットアップ
+## Initial Setup
 
-### 1. コンテナの rebuild
+### 1. Rebuild the Container
 
-post-create.sh の変更（コンテナ内の署名無効化・フック設定）を反映するため、
-VS Code で「Rebuild Container」を実行する。rebuild しない場合は、コンテナ内で
-以下を 1 度実行しても同じ状態になる:
+To apply the changes in post-create.sh (disabling signing inside the container and setting up the hook),
+run "Rebuild Container" in VS Code. If you do not rebuild, running the following once inside the container
+gives the same state:
 
 ```bash
 bash .devcontainer/post-create.sh
 ```
 
-### 2. 再署名スキルの導入（mac）
+### 2. Install the Re-signing Skill (mac)
 
 ```bash
 cp -r host-skills/resign-commits ~/.claude/skills/
 ```
 
-以後、mac 側の Claude Code セッションで `/resign-commits` が使える。
-Claude を介さず直接実行する場合:
+After that, `/resign-commits` is available in Claude Code sessions on the mac.
+To run it directly without Claude:
 
 ```bash
 bash ~/.claude/skills/resign-commits/resign-commits.sh --check
 ```
 
-### 3. VS Code の設定変更（mac）
+### 3. Change VS Code Settings (mac)
 
-VS Code の settings.json に以下を追加する:
+Add the following to VS Code's settings.json:
 
 ```json
 {
@@ -56,16 +56,16 @@ VS Code の settings.json に以下を追加する:
 }
 ```
 
-- `copyGitConfig: false` — ホストの `~/.gitconfig`（署名設定・mac 固有パス）が
-  コンテナへコピーされるのを止める。コンテナ側の git identity は post-create.sh が
-  設定するので不足は出ない
-- `gitCredentialHelperConfigLocation: "none"` — ホストの GitHub 資格情報を
-  コンテナへ転送する credential helper の注入を止める。push はホストで行うため
-  コンテナ側に資格情報は不要
-- 注意: どちらもユーザー設定なので**他の devcontainer プロジェクトにも効く**。
-  他プロジェクトでコンテナ内から push している場合は影響を確認すること
+- `copyGitConfig: false`: stops the host's `~/.gitconfig` (signing settings, mac-specific paths)
+  from being copied into the container. post-create.sh sets the git identity on the container side,
+  so nothing is missing
+- `gitCredentialHelperConfigLocation: "none"`: stops injection of the credential helper that forwards
+  the host's GitHub credentials into the container. Pushing happens on the host, so the container
+  needs no credentials
+- Note: both are user settings, so **they also affect other devcontainer projects**.
+  If you push from inside a container in another project, check the impact
 
-反映後、既存コンテナに注入済みの設定が残っていれば削除する（コンテナ内で実行）:
+After applying them, remove any settings already injected into the existing container (run inside the container):
 
 ```bash
 sudo git config --system --unset-all credential.helper || true
@@ -75,27 +75,27 @@ sudo git config --system --unset-all credential.helper || true
 git config --global --unset-all credential.helper || true
 ```
 
-### 4. GitHub リポジトリ公開時
+### 4. When Publishing the GitHub Repository
 
-リポジトリの Settings → Rules → Rulesets で、対象ブランチに
-**Require signed commits** を有効化する。これがサーバー側の最終防衛線で、
-未署名コミットは push しても GitHub が拒否する。
+In the repository's Settings → Rules → Rulesets, enable
+**Require signed commits** for the target branch. This is the final server-side line of defense:
+GitHub rejects unsigned commits even if they are pushed.
 
-### 5. SSH 接続（コンテナへターミナルで入る）
+### 5. SSH Connection (Terminal into the Container)
 
-コンテナは sshd feature（コンテナ内ポート 2222）を持ち、post-create.sh が
-`~/.ssh/devcontainer_projects_key.pub` を authorized_keys に登録する。
-鍵ペアが無ければ先に作る:
+The container has the sshd feature (port 2222 inside the container), and post-create.sh registers
+`~/.ssh/devcontainer_projects_key.pub` in authorized_keys.
+If you do not have the key pair yet, create it first:
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/devcontainer_projects_key
 ```
 
-ホストの `~/.ssh/config` に以下を書いておく。`Host devcontainer-*` のワイルドカードで、
-`~/devcontainer_projects/<プロジェクトフォルダ名>` に置いた devcontainer プロジェクト
-すべてに使い回せる（ProxyCommand が docker のラベル
-`devcontainer.local_folder` から実行中コンテナを解決し、`docker exec` 経由で
-コンテナ内の sshd へ `nc` で接続する。ポート公開は不要）:
+Put the following in the host's `~/.ssh/config`. The `Host devcontainer-*` wildcard can be reused for every
+devcontainer project placed in `~/devcontainer_projects/<project folder name>`
+(ProxyCommand resolves the running container from the docker label
+`devcontainer.local_folder` and connects through `docker exec` with `nc`
+to sshd inside the container. No port publishing is needed):
 
 ```
 Host devcontainer-*
@@ -108,27 +108,27 @@ Host devcontainer-*
     ProxyCommand bash -c 'proj="${1#devcontainer-}"; DOCKER="/usr/local/bin/docker"; cid=$("$DOCKER" ps -q --filter "label=devcontainer.local_folder=$HOME/devcontainer_projects/$proj" --filter status=running | head -n1); if [ -z "$cid" ]; then echo "devcontainer for $proj is not running" >&2; exit 1; fi; exec "$DOCKER" exec -i "$cid" nc localhost 2222' -- %n
 ```
 
-このリポジトリへの接続（コンテナは VS Code 等で起動済みであること）:
+Connecting to this repository (the container must already be running, for example from VS Code):
 
 ```bash
 ssh devcontainer-d1-kotlin-jdbc
 ```
 
-## 日常の運用フロー
+## Day-to-Day Workflow
 
-1. コンテナ内で Claude が作業し、未署名でコミットを積む
-2. push したくなったら、mac 側の Claude Code で `/resign-commits` を実行
-   （または上記スクリプトを直接実行）。差分レビュー → 未署名分のみ再署名
-3. 内容に問題がなければ、ユーザーが明示的に `git push`
+1. Claude works inside the container and accumulates unsigned commits
+2. When you want to push, run `/resign-commits` in Claude Code on the mac
+   (or run the script above directly). Review the diff → re-sign only the unsigned commits
+3. If the content is fine, the user runs `git push` explicitly
 
-再署名は未 push コミットのハッシュを変えるため、必ず push 前に行う。
-push 済みコミットは対象範囲に入らない（upstream 起点で範囲を切るため）。
+Re-signing changes the hashes of unpushed commits, so always do it before pushing.
+Pushed commits are not in the target range (the range starts at upstream).
 
-## 動作確認
+## Verification
 
-- コンテナ内: `git commit --allow-empty -m test` が署名なしで成功すること
-  （`git log -1 --format='%G?'` が `N`）。確認後は `git reset --hard HEAD~1` で破棄
-- コンテナ内: その状態で `git push` を試みると pre-push フックが拒否すること
-  （remote 未設定のうちはフックまで到達しないので、remote 設定後に確認）
-- ホスト: `resign-commits.sh --check` が未署名コミットを列挙すること。
-  引数なし実行で `%G?` が `G` に変わること
+- Inside the container: `git commit --allow-empty -m test` succeeds without a signature
+  (`git log -1 --format='%G?'` is `N`). After checking, discard it with `git reset --hard HEAD~1`
+- Inside the container: in that state, an attempted `git push` is rejected by the pre-push hook
+  (with no remote configured the hook is never reached, so check after setting up the remote)
+- Host: `resign-commits.sh --check` lists the unsigned commits.
+  Running it without arguments changes `%G?` to `G`

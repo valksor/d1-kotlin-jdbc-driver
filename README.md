@@ -136,7 +136,7 @@ see [docs/host-setup.md](docs/host-setup.md), in Japanese).
 
 1. **Connect**: start the container with "Reopen in Container" in VS Code. From a
    terminal, enter the container over SSH (`ssh devcontainer-d1-kotlin-jdbc`; the SSH
-   setup is in the "SSH 接続" section of [docs/host-setup.md](docs/host-setup.md))
+   setup is in the "SSH Connection" section of [docs/host-setup.md](docs/host-setup.md))
 2. **Work**: follow the spec-driven OpenSpec flow (the `/opsx:*` commands; the rules
    are in [CLAUDE.md](CLAUDE.md) and [PLAN.md](PLAN.md)). Commits made inside the
    container stay **unsigned**
@@ -178,4 +178,4 @@ licenses). Only design ideas and behavior specifications were taken in.
 
 ## Related Blog (Written in Japanese)
 
-- [Cloudflare D1を読み書きできる、JetBrains IDE向けのJDBCドライバーをKotlinで作ってみた - メモ的な思考的な](https://thinkami.hatenablog.com/entry/2026/08/15/233350)
+- [Building a Kotlin JDBC driver for JetBrains IDEs that reads and writes Cloudflare D1](https://thinkami.hatenablog.com/entry/2026/08/15/233350)
