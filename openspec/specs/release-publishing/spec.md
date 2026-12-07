@@ -10,7 +10,7 @@ immutable release による不変性、ワークフローの権限衛生 — を
 
 ### Requirement: リリース候補の検出（タグ不存在方式）
 
-リリースワークフローは main ブランチへの push を契機に、ビルド定義
+リリースワークフローは master ブランチへの push を契機に、ビルド定義
 （`build.gradle.kts`）に宣言されたバージョン `<version>` を読み取り、
 タグ `v<version>` の存否でリリース要否を判定しなければならない（MUST）。
 タグが既に存在する場合、ワークフローはリリース処理を行わず正常終了
@@ -20,12 +20,12 @@ immutable release による不変性、ワークフローの権限衛生 — を
 
 #### Scenario: バージョン未変更の push
 
-- **WHEN** タグ `v<version>` が既に存在する状態で main へ push する
+- **WHEN** タグ `v<version>` が既に存在する状態で master へ push する
 - **THEN** ワークフローはリリース処理（ビルド成果物の公開・draft 作成）を行わず成功で終了する
 
 #### Scenario: バージョンが上がった push
 
-- **WHEN** `build.gradle.kts` の `version` を未リリースの値に変更して main へ push する
+- **WHEN** `build.gradle.kts` の `version` を未リリースの値に変更して master へ push する
 - **THEN** ワークフローはリリース処理に進む
 
 ### Requirement: 検証済みビルドからの draft release 作成
@@ -40,7 +40,7 @@ JAR の添付・自動生成リリースノートを持ち、対象コミット�
 
 #### Scenario: 正常な draft 作成
 
-- **WHEN** 未リリースのバージョンで main へ push し、テストとビルドが成功する
+- **WHEN** 未リリースのバージョンで master へ push し、テストとビルドが成功する
 - **THEN** タグ名 `v<version>` の draft release が作成され、shaded JAR が 1 個添付され、対象コミットが当該 push の SHA を指す
 
 #### Scenario: テスト失敗時
@@ -62,7 +62,7 @@ draft はタグを作成しないため、この削除にタグの掃除を伴�
 
 #### Scenario: draft が残っている状態での再 push
 
-- **WHEN** draft `v<version>` が存在する状態で、同じバージョンのまま main へ push する
+- **WHEN** draft `v<version>` が存在する状態で、同じバージョンのまま master へ push する
 - **THEN** 旧 draft は削除され、新しい push の SHA と成果物で draft が作り直される
 
 ### Requirement: 手動 publish と immutable release による不変性

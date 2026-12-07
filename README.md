@@ -151,7 +151,7 @@ see [docs/host-setup.md](docs/host-setup.md), in Japanese).
 
 ### How releases work
 
-Raise `version` in `build.gradle.kts` and push to main. CI (release.yml) then runs the
+Raise `version` in `build.gradle.kts` and push to master. CI (release.yml) then runs the
 tests, builds the shaded JAR, and creates a **draft release** with the JAR attached
 (nothing happens for a version whose tag `v<version>` already exists). Check the draft
 and publish it in the GitHub UI; this creates the tag and makes the release final.

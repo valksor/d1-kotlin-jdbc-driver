@@ -9,7 +9,7 @@ name: Release
 # CLOUDFLARE_API_TOKEN が無い環境では Kotest の enabledIf で自動スキップされる。
 on:
   push:
-    branches: [main]
+    branches: [master]
 
 permissions:
   contents: read

@@ -143,7 +143,7 @@ Cloudflare Workers は Java 実行環境を持たないため、利用経路と�
 
 ### リリース手順
 
-`build.gradle.kts` の `version` を上げて main へ push すると、CI（release.yml）が
+`build.gradle.kts` の `version` を上げて master へ push すると、CI（release.yml）が
 テストとビルドを行い、shaded JAR を添付した **draft release** を作成します
 （タグ `v<version>` が既に存在するバージョンでは何もしません）。draft の内容を
 確認して GitHub UI で publish するとタグが作られ、リリースが確定します。
