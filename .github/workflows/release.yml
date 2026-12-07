@@ -1,8 +1,8 @@
 name: Release
 
 # Every master push builds the JAR and replaces the rolling `nightly` prerelease (one moving tag).
-# When no release exists yet for the current version, it also creates a draft release.
-# Publishing a draft is a manual gate performed by a human in the GitHub UI. D1 to D8 in
+# When no published release exists yet for the current version, it also publishes one.
+# The release is uploaded as a draft first and published only after the JAR is attached. D1 to D8 in
 # openspec/changes/add-release-workflow/design.md (under archive/ once archived) are authoritative.
 #
 # As in ci.yml, no secrets are configured. Integration tests are skipped automatically
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-draft:
+  release:
     runs-on: ubuntu-latest
     # Minimum permission needed to create and delete releases. No other jobs exist (single job).
     permissions:
@@ -94,10 +94,10 @@ jobs:
           }
           create_nightly || { sleep 10; create_nightly; }
 
-      # A versioned draft is needed unless a published release exists for this version.
-      # The releases/tags endpoint returns published releases only, so an existing draft
-      # is recreated (see the next steps). Lookup errors other than "not found" fail the run.
-      # A tag without a published release (for example one copied into a fork) gets a draft
+      # A versioned release is needed unless a published release exists for this version.
+      # The releases/tags endpoint returns published releases only, so a leftover draft
+      # is replaced (see the next steps). Lookup errors other than "not found" fail the run.
+      # A tag without a published release (for example one copied into a fork) gets a release
       # built from the tag's own commit, so the attached JAR always matches the tag.
       - name: Check whether the version is already released
         id: released
@@ -107,7 +107,7 @@ jobs:
           TAG: v${{ steps.version.outputs.version }}
         run: |
           if gh api "repos/$REPO/releases/tags/$TAG" > /dev/null 2> "$RUNNER_TEMP/lookup.err"; then
-            echo "Release $TAG is already published. Skipping the draft."
+            echo "Release $TAG is already published. Skipping the release."
             echo "needs_release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -121,7 +121,7 @@ jobs:
           set -e
           case "$RC" in
             0)
-              echo "Tag $TAG exists without a published release. Building the draft from the tag."
+              echo "Tag $TAG exists without a published release. Building the release from the tag."
               echo "needs_release=true" >> "$GITHUB_OUTPUT"
               echo "tag_only=true" >> "$GITHUB_OUTPUT"
               ;;
@@ -154,7 +154,7 @@ jobs:
           fi
           echo "path=$(find build/libs -maxdepth 1 -name '*-all.jar' -type f)" >> "$GITHUB_OUTPUT"
 
-      # Delete and recreate any leftover draft of the same version. A draft creates no tag,
+      # Delete any leftover draft of the same version. A draft creates no tag,
       # so there are no tags to clean up (design D2). Published releases are already
       # excluded by the release check, so they are never touched here.
       - name: Delete an existing draft for the same version
@@ -174,7 +174,9 @@ jobs:
 
       # A new tag targets the SHA of this push; it is created at publish time.
       # An existing tag is reused as is (--verify-tag), with the JAR built from it.
-      - name: Create a draft release
+      # Upload as a draft, then publish, so a failed upload never leaves a published release
+      # without its JAR. Latest is left to GitHub, which orders releases by version.
+      - name: Publish the versioned release
         if: steps.released.outputs.needs_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -191,3 +193,4 @@ jobs:
             gh release create "$TAG" --repo "$REPO" --draft --generate-notes \
               --target "$GITHUB_SHA" --title "$TAG" "$HEAD_JAR"
           fi
+          gh release edit "$TAG" --repo "$REPO" --draft=false

@@ -3,22 +3,22 @@
 ## Purpose
 
 Defines the requirements for publishing the shaded JAR built in CI as a GitHub Release: the condition
-for detecting a release candidate (release-absence method), the rolling nightly prerelease, draft creation
-and verification, manual publish, protection of published releases, and workflow permission hygiene.
+for detecting a release candidate (release-absence method), the rolling nightly prerelease, automatic
+publishing of verified versioned releases, protection of published releases, and workflow permission hygiene.
 
 ## Requirements
 
 ### Requirement: Detecting release candidates (release-absence method)
 
 Triggered by a push to the master branch, the release workflow MUST read the version `<version>`
-declared in the build definition (`build.gradle.kts`) and decide whether a versioned draft is needed
+declared in the build definition (`build.gradle.kts`) and decide whether a versioned Release is needed
 by whether a published Release for `v<version>` exists (an existing draft does not count).
-When the published Release already exists, the workflow MUST NOT create or change a versioned draft.
+When the published Release already exists, the workflow MUST NOT create or change a versioned Release.
 When the tag `v<version>` exists without a published Release (for example a tag copied into a fork), the
-workflow MUST build and verify the JAR from the commit that tag points to and create the draft on that
+workflow MUST build and verify the JAR from the commit that tag points to and publish the Release on that
 existing tag, so the attached JAR always matches the tag.
 When the Release or tag lookup fails for any reason other than "not found", the workflow MUST fail
-without creating a draft.
+without creating a Release.
 Version strings with pre-release suffixes
 such as `-SNAPSHOT` are not used (the version is declared in `X.Y.Z`
 form and matches the tag, Release name and JAR file name) (MUST).
@@ -26,17 +26,17 @@ form and matches the tag, Release name and JAR file name) (MUST).
 #### Scenario: Push without a version change
 
 - **WHEN** master is pushed while a published Release for `v<version>` already exists
-- **THEN** the workflow finishes successfully without creating or changing a versioned draft (the nightly is still updated)
+- **THEN** the workflow finishes successfully without creating or changing a versioned Release (the nightly is still updated)
 
 #### Scenario: Tag without a published Release
 
 - **WHEN** master is pushed while the tag `v<version>` exists but has no published Release
-- **THEN** a draft is created on that tag with a JAR built and tested from the tag's commit
+- **THEN** a Release is published on that tag with a JAR built and tested from the tag's commit
 
 #### Scenario: Push with a version bump
 
 - **WHEN** `version` in `build.gradle.kts` is changed to an unreleased value and pushed to master
-- **THEN** the workflow proceeds to release processing
+- **THEN** the workflow publishes the Release `v<version>`
 
 ### Requirement: Rolling nightly prerelease
 
@@ -56,60 +56,55 @@ stopped between deleting and recreating the nightly (a newer push may replace a 
 - **WHEN** the tests or the build fail
 - **THEN** the existing nightly is left unchanged (it is only deleted after a verified build)
 
-### Requirement: Creating a draft release from a verified build
+### Requirement: Publishing a versioned release from a verified build
 
 Release processing MUST publish only artifacts for which the tests (`test`) and the build with
 distribution verification (`shadowJar`) succeeded. Before publishing,
 it verifies that there is exactly one JAR in the artifact directory, and when there are zero
 or several it MUST fail without creating a release.
-The created Release is a draft (unpublished) (MUST), has the tag name `v<version>`,
-the attached JAR and auto-generated release notes. When the tag `v<version>` does not exist yet, its
-target commit MUST be pinned to the commit SHA of the push that triggered the workflow. When the tag
-already exists, the draft MUST reuse that tag unchanged and the attached JAR MUST be built from the commit
-the tag points to (see "Detecting release candidates").
+The Release has the tag name `v<version>`, the attached JAR and auto-generated release notes, and is
+published by the workflow without a manual step (MUST). It MUST be uploaded as a draft first and
+published only after the JAR is attached, so a failed upload never leaves a published Release without
+its JAR. The workflow MUST NOT force the Latest mark; GitHub assigns it by version.
+When the tag `v<version>` does not exist yet, the target commit MUST be pinned to the commit SHA of the
+push that triggered the workflow. When the tag already exists, the Release MUST reuse that tag unchanged
+and the attached JAR MUST be built from the commit the tag points to (see "Detecting release candidates").
 
-#### Scenario: Normal draft creation
+#### Scenario: Normal release
 
 - **WHEN** an unreleased version without a tag is pushed to master and the tests and build succeed
-- **THEN** a draft release with tag name `v<version>` is created, one shaded JAR is attached, and the target commit points to the SHA of that push
+- **THEN** a published Release `v<version>` is created with one shaded JAR, and its tag points to the SHA of that push
 
 #### Scenario: Test failure
 
 - **WHEN** the tests or the build fail
-- **THEN** no draft release is created
+- **THEN** no Release is created
 
 #### Scenario: Artifact cannot be identified
 
 - **WHEN** there are zero or several build artifact JARs
-- **THEN** the workflow fails and no draft release is created
+- **THEN** the workflow fails and no Release is created
 
-### Requirement: Recreating drafts
+### Requirement: Removing leftover drafts
 
-When release processing runs while a draft release for the same version already exists,
-the existing draft MUST be deleted and recreated with the latest build artifacts.
+When release processing runs while a draft release for the same version exists (for example from a
+failed earlier run), the draft MUST be deleted before the Release is created.
 A draft does not create a tag, so this deletion MUST NOT involve tag cleanup
 (published Releases and their tags must not be touched).
 
-#### Scenario: Pushing again while a draft remains
+#### Scenario: Leftover draft from a failed run
 
-- **WHEN** master is pushed with the same version while the draft `v<version>` exists
-- **THEN** the old draft is deleted and the draft is recreated from a new build (targeting the new push's SHA, or reusing the existing tag as described in "Creating a draft release from a verified build")
+- **WHEN** master is pushed with an unpublished version while the draft `v<version>` exists
+- **THEN** the draft is deleted and the Release is published from the new build
 
-### Requirement: Manual publish and protection of published releases
+### Requirement: Protection of published releases
 
-Publishing a versioned draft as a Release MUST be a manual human action,
-and the workflow MUST NOT publish a versioned Release automatically. The workflow MUST NOT retag,
-delete, or change the assets of a published versioned Release.
+The workflow MUST NOT retag, delete, or change the assets of a published versioned Release.
 Immutable releases MUST stay disabled for the repository, because they would block replacing the nightly.
 When a problem is found in a published release, the only way to fix it
 is to bump the version and issue a new release.
 
-#### Scenario: Draft before publishing
-
-- **WHEN** a problem is found in the content of a draft release
-- **THEN** the draft can be discarded freely, and discarding it does not affect tags or published artifacts
-
-#### Scenario: Attempted change after publishing
+#### Scenario: Push after publishing
 
 - **WHEN** the workflow runs while a published Release for `v<version>` exists
 - **THEN** the workflow does not modify that Release, its tag or its assets
@@ -127,7 +122,7 @@ to a commit SHA.
 #### Scenario: Completing without secrets
 
 - **WHEN** the release workflow runs in an environment with no repository secrets configured
-- **THEN** tests (integration tests skipped), build, nightly publication and draft creation all succeed
+- **THEN** tests (integration tests skipped), build, nightly publication and release publication all succeed
 
 #### Scenario: Inspecting action references
 

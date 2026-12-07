@@ -153,14 +153,12 @@ Every push to master runs the tests, builds the shaded JAR, and replaces the `ni
 prerelease with it (one moving `nightly` tag; no tag per push).
 
 To make a versioned release, raise `version` in `build.gradle.kts` and push to master.
-release.yml then also creates (or, on later pushes, recreates) a **draft release** `v<version>`
-with the JAR attached. No draft is made once a release for that version is published. If the tag
-already exists without a published release (for example a tag copied into a fork), the draft is
-built from the tag's own commit. Check the draft and publish it in the GitHub UI; this creates the
-tag when it does not exist yet. The workflow never changes a published release. If one turns out to be
-broken, raise the version and make a new release (a draft can always be thrown away before it is
-published). Immutable releases must stay off in this repository, because they would block
-replacing the nightly.
+release.yml then also publishes the release `v<version>` with the JAR attached and creates the
+tag; there is no manual step. Nothing happens for a version that is already published. If the tag
+already exists without a published release (for example a tag copied into a fork), the release is
+built from the tag's own commit. The workflow never changes a published release. If one turns out to
+be broken, raise the version and make a new release. Immutable releases must stay off in this
+repository, because they would block replacing the nightly.
 
 ## License
 
