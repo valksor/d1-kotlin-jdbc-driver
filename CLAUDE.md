@@ -30,12 +30,9 @@ Cloudflare D1 向け Kotlin 製 JDBC ドライバー（MIT ライセンス・新
   push 前に一括再署名する。詳細は [docs/host-setup.md](docs/host-setup.md)）。
   **`git push` は実行しない**（ユーザーが明示的に行う）
 
-## README の二言語運用
+## README maintenance
 
-- 正本は `README_JA.md`（日本語）。内容の変更は必ず README_JA.md に対して行う
-- `README.md`（英語）は README_JA.md 全文の翻訳。直接編集しない
-- README_JA.md を変更したら、**同じ作業単位の中で** README.md を全文再翻訳して同期する
-- 英語はできる限り平易な表現にする。ただし平易さで意味が損なわれる場合は正確さを優先する
+`README.md` is the canonical README. Edit it directly in plain, technically precise English.
 
 ## ビルド・テスト
 

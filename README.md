@@ -1,9 +1,5 @@
 # d1-kotlin-jdbc-driver
 
-**日本語（正本）: [README_JA.md](README_JA.md)** — This English file is a translation of
-the Japanese README. The Japanese version is the source of truth: if the two files
-disagree, the Japanese version wins. Linked documents such as PLAN.md are in Japanese.
-
 A JDBC driver written in Kotlin, for using Cloudflare D1 from the Database Tools of
 JetBrains IDEs.
 
