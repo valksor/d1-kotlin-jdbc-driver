@@ -12,19 +12,26 @@ and verification, manual publish, protection of published releases, and workflow
 
 Triggered by a push to the master branch, the release workflow MUST read the version `<version>`
 declared in the build definition (`build.gradle.kts`) and decide whether a versioned draft is needed
-by whether a Release (draft or published) for `v<version>` exists.
-When the Release already exists, the workflow MUST NOT create or change a versioned draft.
-When the tag `v<version>` exists without a Release (for example a tag copied into a fork), the workflow
-MUST NOT create a draft and MUST emit a warning that tells the user to bump the version, because a draft
-on an existing tag would attach a JAR built from a different commit.
+by whether a published Release for `v<version>` exists (an existing draft does not count).
+When the published Release already exists, the workflow MUST NOT create or change a versioned draft.
+When the tag `v<version>` exists without a published Release (for example a tag copied into a fork), the
+workflow MUST build and verify the JAR from the commit that tag points to and create the draft on that
+existing tag, so the attached JAR always matches the tag.
+When the Release or tag lookup fails for any reason other than "not found", the workflow MUST fail
+without creating a draft.
 Version strings with pre-release suffixes
 such as `-SNAPSHOT` are not used (the version is declared in `X.Y.Z`
 form and matches the tag, Release name and JAR file name) (MUST).
 
 #### Scenario: Push without a version change
 
-- **WHEN** master is pushed while a Release for `v<version>` already exists
+- **WHEN** master is pushed while a published Release for `v<version>` already exists
 - **THEN** the workflow finishes successfully without creating or changing a versioned draft (the nightly is still updated)
+
+#### Scenario: Tag without a published Release
+
+- **WHEN** master is pushed while the tag `v<version>` exists but has no published Release
+- **THEN** a draft is created on that tag with a JAR built and tested from the tag's commit
 
 #### Scenario: Push with a version bump
 
@@ -36,8 +43,8 @@ form and matches the tag, Release name and JAR file name) (MUST).
 Every push to master MUST build and verify the shaded JAR and publish it as the single prerelease
 with tag name `nightly`, replacing the previous nightly Release and moving the `nightly` tag to the SHA
 of that push. The nightly MUST be marked as a prerelease and MUST NOT be marked as the latest Release.
-No other tag is created per push. Runs MUST be queued, not cancelled, so a run is never stopped between
-deleting and recreating the nightly.
+No other tag is created per push. A started run MUST NOT be cancelled by a newer push, so a run is never
+stopped between deleting and recreating the nightly (a newer push may replace a run that has not started).
 
 #### Scenario: Ordinary push to master
 
@@ -47,7 +54,7 @@ deleting and recreating the nightly.
 #### Scenario: Build failure on master
 
 - **WHEN** the tests or the build fail
-- **THEN** the existing nightly is left unchanged
+- **THEN** the existing nightly is left unchanged (it is only deleted after a verified build)
 
 ### Requirement: Creating a draft release from a verified build
 

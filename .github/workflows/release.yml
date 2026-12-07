@@ -72,45 +72,91 @@ jobs:
           echo "path=$(find build/libs -maxdepth 1 -name '*-all.jar' -type f)" >> "$GITHUB_OUTPUT"
 
       # Rolling nightly: replace the `nightly` prerelease and move its tag to this push.
+      # The create is retried once in case the deleted tag has not disappeared yet.
       - name: Publish nightly prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          JAR: ${{ steps.jar.outputs.path }}
         run: |
-          if gh release view nightly --repo "${{ github.repository }}" > /dev/null 2>&1; then
-            gh release delete nightly --repo "${{ github.repository }}" --cleanup-tag --yes
+          if gh release view nightly --repo "$REPO" > /dev/null 2>&1; then
+            gh release delete nightly --repo "$REPO" --cleanup-tag --yes
           fi
-          gh release create nightly \
-            --repo "${{ github.repository }}" \
-            --prerelease \
-            --latest=false \
-            --target "${{ github.sha }}" \
-            --title "Nightly (${GITHUB_SHA::7})" \
-            --notes "Built from ${{ github.sha }}. Not a versioned release." \
-            "${{ steps.jar.outputs.path }}"
+          create_nightly() {
+            gh release create nightly \
+              --repo "$REPO" \
+              --prerelease \
+              --latest=false \
+              --target "$GITHUB_SHA" \
+              --title "Nightly (${GITHUB_SHA::7})" \
+              --notes "Built from $GITHUB_SHA. Not a versioned release." \
+              "$JAR"
+          }
+          create_nightly || { sleep 10; create_nightly; }
 
-      # A versioned draft is needed only when no release (draft or published) exists for this version.
-      # A tag without a release (for example one copied into a fork) is skipped with a warning:
-      # gh release create ignores --target for an existing tag, so the JAR built here would be
-      # attached to an older commit.
+      # A versioned draft is needed unless a published release exists for this version.
+      # The releases/tags endpoint returns published releases only, so an existing draft
+      # is recreated (see the next steps). Lookup errors other than "not found" fail the run.
+      # A tag without a published release (for example one copied into a fork) gets a draft
+      # built from the tag's own commit, so the attached JAR always matches the tag.
       - name: Check whether the version is already released
         id: released
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: v${{ steps.version.outputs.version }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
-          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
-            echo "Release $TAG already exists. Skipping the draft."
+          if gh api "repos/$REPO/releases/tags/$TAG" > /dev/null 2> "$RUNNER_TEMP/lookup.err"; then
+            echo "Release $TAG is already published. Skipping the draft."
             echo "needs_release=false" >> "$GITHUB_OUTPUT"
-          elif git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
-            echo "::warning::Tag $TAG exists but has no release. Bump the version to create a versioned release."
-            echo "needs_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "needs_release=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if ! grep -q 'HTTP 404' "$RUNNER_TEMP/lookup.err"; then
+            cat "$RUNNER_TEMP/lookup.err" >&2
+            exit 1
+          fi
+          set +e
+          git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null
+          RC=$?
+          set -e
+          case "$RC" in
+            0)
+              echo "Tag $TAG exists without a published release. Building the draft from the tag."
+              echo "needs_release=true" >> "$GITHUB_OUTPUT"
+              echo "tag_only=true" >> "$GITHUB_OUTPUT"
+              ;;
+            2)
+              echo "needs_release=true" >> "$GITHUB_OUTPUT"
+              echo "tag_only=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Could not check tag $TAG (git ls-remote exit $RC)" >&2
+              exit 1
+              ;;
+          esac
+
+      # For an existing tag, build and verify the JAR from the tag's commit instead of this push.
+      - name: Build the release JAR from the existing tag
+        if: steps.released.outputs.tag_only == 'true'
+        id: tagjar
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          git checkout --detach "$TAG"
+          rm -rf build/libs
+          ./gradlew test shadowJar
+          JAR_COUNT="$(find build/libs -maxdepth 1 -name '*-all.jar' -type f | wc -l)"
+          if [ "$JAR_COUNT" -ne 1 ]; then
+            echo "Expected exactly one release JAR, found $JAR_COUNT:" >&2
+            find build/libs -maxdepth 1 -name '*-all.jar' -type f >&2
+            exit 1
+          fi
+          echo "path=$(find build/libs -maxdepth 1 -name '*-all.jar' -type f)" >> "$GITHUB_OUTPUT"
 
       # Delete and recreate any leftover draft of the same version. A draft creates no tag,
       # so there are no tags to clean up (design D2). Published releases are already
-      # excluded by the tag check, so they are never touched here.
+      # excluded by the release check, so they are never touched here.
       - name: Delete an existing draft for the same version
         if: steps.released.outputs.needs_release == 'true'
         # An explicit shell: bash enables pipefail (a gh api failure is not swallowed by the pipe).
@@ -126,17 +172,22 @@ jobs:
               gh api --method DELETE "repos/${{ github.repository }}/releases/$RELEASE_ID"
             done
 
-      # --target pins the SHA of this push. The tag created at publish time points to this SHA.
+      # A new tag targets the SHA of this push; it is created at publish time.
+      # An existing tag is reused as is (--verify-tag), with the JAR built from it.
       - name: Create a draft release
         if: steps.released.outputs.needs_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: v${{ steps.version.outputs.version }}
+          TAG_ONLY: ${{ steps.released.outputs.tag_only }}
+          TAG_JAR: ${{ steps.tagjar.outputs.path }}
+          HEAD_JAR: ${{ steps.jar.outputs.path }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
-          gh release create "$TAG" \
-            --repo "${{ github.repository }}" \
-            --draft \
-            --generate-notes \
-            --target "${{ github.sha }}" \
-            --title "$TAG" \
-            "${{ steps.jar.outputs.path }}"
+          if [ "$TAG_ONLY" = "true" ]; then
+            gh release create "$TAG" --repo "$REPO" --draft --generate-notes \
+              --verify-tag --title "$TAG" "$TAG_JAR"
+          else
+            gh release create "$TAG" --repo "$REPO" --draft --generate-notes \
+              --target "$GITHUB_SHA" --title "$TAG" "$HEAD_JAR"
+          fi
