@@ -93,7 +93,7 @@ A draft does not create a tag, so this deletion MUST NOT involve tag cleanup
 #### Scenario: Pushing again while a draft remains
 
 - **WHEN** master is pushed with the same version while the draft `v<version>` exists
-- **THEN** the old draft is deleted and the draft is recreated with the new push's SHA and artifacts
+- **THEN** the old draft is deleted and the draft is recreated from a new build (targeting the new push's SHA, or reusing the existing tag as described in "Creating a draft release from a verified build")
 
 ### Requirement: Manual publish and protection of published releases
 
