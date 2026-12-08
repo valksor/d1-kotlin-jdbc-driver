@@ -271,10 +271,21 @@ response MUST NOT be sent to D1. PRAGMAs outside the static response set that
 D1 accepts (`table_info` / `foreign_key_list` etc.) MUST be sent to D1
 as ordinary statements.
 
+D1 rejects `table_info`, `table_xinfo`, `index_list`, and `foreign_key_list` with `SQLITE_AUTH`
+when the argument is one of its own `_cf_*` tables (for example `_cf_KV`). The IDE's SQLite
+introspector reads `sqlite_master` itself and issues them for those tables, so these four
+PRAGMAs on a table whose name starts with `_cf_` (case-insensitive, quoted or bare) MUST return
+an empty result with the PRAGMA's usual columns and MUST NOT be sent to D1.
+
 #### Scenario: Executing an unsupported PRAGMA
 
 - **WHEN** `PRAGMA journal_mode`, which D1 does not accept, is executed as a query
 - **THEN** a static 1-row result set is returned and no HTTP request is sent
+
+#### Scenario: Table PRAGMA on a D1 internal table
+
+- **WHEN** `PRAGMA table_info("_cf_KV")` is executed as a query
+- **THEN** an empty result set with the `table_info` columns is returned and no HTTP request is sent
 
 #### Scenario: Passing through a supported PRAGMA
 

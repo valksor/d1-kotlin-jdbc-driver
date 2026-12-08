@@ -57,6 +57,22 @@ object SqlClassifier {
         return scanner.readWordAfterIgnorable()?.lowercase()
     }
 
+    /**
+     * Returns the parenthesized argument of a PRAGMA statement (`PRAGMA table_info("t")` gives `t`),
+     * unquoted and with doubled quotes undone. null when the statement is not a PRAGMA or has no
+     * parenthesized argument.
+     */
+    fun pragmaArgument(sql: String): String? {
+        val scanner = SqlScanner(sql)
+        scanner.skipIgnorable()
+        if (!scanner.atWordStart() || scanner.readWord() != PRAGMA) return null
+
+        scanner.readWordAfterIgnorable() ?: return null
+        if (scanner.consumeIfNext('.')) scanner.readWordAfterIgnorable() ?: return null
+        if (!scanner.consumeIfNext('(')) return null
+        return scanner.readRawToken()
+    }
+
     private fun firstKeyword(sql: String): String? {
         val scanner = SqlScanner(sql)
         scanner.skipIgnorable()
@@ -115,6 +131,43 @@ private class SqlScanner(private val sql: String) {
         val start = index
         while (index < sql.length && isWordPart(sql[index])) index++
         return sql.substring(start, index).uppercase()
+    }
+
+    /**
+     * Skips whitespace and comments, then reads one identifier or literal as written: a bare word
+     * keeps its case, a quoted one (`'..'`, `"..."`, `` `..` ``, `[..]`) loses its quotes. null if none.
+     */
+    fun readRawToken(): String? {
+        skipIgnorable()
+        if (index >= sql.length) return null
+        val close = when (sql[index]) {
+            '\'' -> '\''
+            '"' -> '"'
+            '`' -> '`'
+            '[' -> ']'
+            else -> {
+                val start = index
+                while (index < sql.length && isWordPart(sql[index])) index++
+                return if (index > start) sql.substring(start, index) else null
+            }
+        }
+        val doubled = close != ']'
+        val text = StringBuilder()
+        index++
+        while (index < sql.length) {
+            val c = sql[index++]
+            if (c != close) {
+                text.append(c)
+                continue
+            }
+            if (doubled && index < sql.length && sql[index] == close) {
+                text.append(close)
+                index++
+                continue
+            }
+            return text.toString()
+        }
+        return null
     }
 
     fun nextWord(): String? {

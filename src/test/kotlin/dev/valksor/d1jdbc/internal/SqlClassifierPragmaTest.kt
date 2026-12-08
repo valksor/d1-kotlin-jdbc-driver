@@ -6,6 +6,23 @@ import io.kotest.matchers.shouldBe
 /** Inputs for PRAGMA interception (change C design.md D3) and metadata cache invalidation (D7). */
 class SqlClassifierPragmaTest : FunSpec({
 
+    context("PRAGMA argument") {
+        test("returns the parenthesized argument without its quotes, keeping case") {
+            SqlClassifier.pragmaArgument("PRAGMA table_info(_cf_KV)") shouldBe "_cf_KV"
+            SqlClassifier.pragmaArgument("PRAGMA main.table_info( '_cf_KV' )") shouldBe "_cf_KV"
+            SqlClassifier.pragmaArgument("PRAGMA table_info(\"a\"\"b\")") shouldBe "a\"b"
+            SqlClassifier.pragmaArgument("PRAGMA table_info(`t`)") shouldBe "t"
+            SqlClassifier.pragmaArgument("PRAGMA table_info([t])") shouldBe "t"
+        }
+
+        test("gives null without a parenthesized argument or for non-PRAGMA statements") {
+            SqlClassifier.pragmaArgument("PRAGMA journal_mode") shouldBe null
+            SqlClassifier.pragmaArgument("PRAGMA foreign_keys = ON") shouldBe null
+            SqlClassifier.pragmaArgument("PRAGMA table_info('unterminated") shouldBe null
+            SqlClassifier.pragmaArgument("SELECT table_info(_cf_KV)") shouldBe null
+        }
+    }
+
     context("identifying PRAGMA") {
         test("extracts the PRAGMA name in lowercase") {
             SqlClassifier.pragmaName("PRAGMA journal_mode") shouldBe "journal_mode"

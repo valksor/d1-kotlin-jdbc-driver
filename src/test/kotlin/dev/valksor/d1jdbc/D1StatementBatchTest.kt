@@ -205,6 +205,36 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
+        test("table PRAGMAs on D1 internal _cf_ tables return no rows without a request") {
+            withServer { server, connection ->
+                val statement = connection.createStatement()
+                for (sql in listOf(
+                    "PRAGMA table_info(_cf_KV)",
+                    "PRAGMA main.table_xinfo(\"_cf_KV\")",
+                    "pragma index_list('_CF_KV')",
+                    "PRAGMA foreign_key_list(`_cf_KV`)",
+                )) {
+                    statement.executeQuery(sql).next() shouldBe false
+                }
+                statement.executeQuery("PRAGMA table_info(_cf_KV)").metaData.getColumnName(2) shouldBe "name"
+
+                server.requestCount shouldBe 0
+            }
+        }
+
+        test("table PRAGMAs on user tables and index PRAGMAs on _cf_ indexes still go to D1") {
+            withServer { server, connection ->
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                val statement = connection.createStatement()
+
+                statement.executeQuery("PRAGMA table_info(cf_users)")
+                statement.executeQuery("PRAGMA index_info(sqlite_autoindex__cf_KV_1)")
+
+                server.requestCount shouldBe 2
+            }
+        }
+
         test("calls that set a value are also intercepted and succeed") {
             withServer { server, connection ->
                 connection.createStatement().execute("PRAGMA synchronous = FULL") shouldBe true

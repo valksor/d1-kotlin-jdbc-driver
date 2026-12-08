@@ -322,14 +322,17 @@ open class D1Statement internal constructor(
     }
 
     /**
-     * Intercepts PRAGMAs that D1 rejects and returns a static response. null for other statements.
+     * Intercepts PRAGMAs that D1 rejects (fixed settings, and table PRAGMAs on its `_cf_*` tables)
+     * and returns a static response. null for other statements.
      *
      * A call with parameters cannot be a PRAGMA, so it is not intercepted.
      */
     private fun interceptPragma(sql: String, params: List<JsonValue>): D1ResultSet? {
         if (params.isNotEmpty()) return null
         val name = SqlClassifier.pragmaName(sql) ?: return null
-        val response = PragmaResponses.staticResponse(name) ?: return null
+        val response = PragmaResponses.staticResponse(name)
+            ?: PragmaResponses.internalTableResponse(name, SqlClassifier.pragmaArgument(sql))
+            ?: return null
         return D1ResultSet.local(response.columns, response.rows, this)
     }
 

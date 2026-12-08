@@ -70,6 +70,32 @@ internal object PragmaResponses {
      */
     fun staticResponse(pragmaName: String): PragmaResponse? = STATIC_RESPONSES[pragmaName]
 
+    /**
+     * Columns of the table-argument PRAGMAs that D1 rejects with `SQLITE_AUTH` for its own `_cf_*`
+     * tables (measured on a real D1, 2026-12-08). The SQLite introspector of JetBrains IDEs reads
+     * `sqlite_master` itself, sees `_cf_KV`, and issues these for it; one rejection aborts the whole
+     * schema load.
+     */
+    private val TABLE_ARGUMENT_COLUMNS: Map<String, List<String>> = mapOf(
+        "table_info" to listOf("cid", "name", "type", "notnull", "dflt_value", "pk"),
+        "table_xinfo" to listOf("cid", "name", "type", "notnull", "dflt_value", "pk", "hidden"),
+        "index_list" to listOf("seq", "name", "unique", "origin", "partial"),
+        "foreign_key_list" to listOf("id", "seq", "table", "from", "to", "on_update", "on_delete", "match"),
+    )
+
+    /** Prefix of the tables D1 reserves for itself and refuses to describe. */
+    private const val D1_INTERNAL_PREFIX = "_cf_"
+
+    /**
+     * Empty response for a table-argument PRAGMA ([pragmaName], lowercase) on a D1 internal table
+     * [argument]. null when the PRAGMA or the table is not one D1 refuses, so the PRAGMA goes to D1.
+     */
+    fun internalTableResponse(pragmaName: String, argument: String?): PragmaResponse? {
+        if (argument == null || !argument.lowercase().startsWith(D1_INTERNAL_PREFIX)) return null
+        val columns = TABLE_ARGUMENT_COLUMNS[pragmaName] ?: return null
+        return PragmaResponse(columns, emptyList())
+    }
+
     /** Names of PRAGMAs with static responses. Exposed for tests and handover. */
     val interceptedNames: Set<String> get() = STATIC_RESPONSES.keys
 }
