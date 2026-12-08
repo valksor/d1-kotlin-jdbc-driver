@@ -352,7 +352,7 @@ is returned (as in the delta spec).
 Both parts of the change C completion gate in PLAN.md §3, "CI green + the user's visual verification
 in DataGrip", were satisfied.
 
-- **CI green**: the first run on GitHub Actions (valksor/d1-kotlin-jdbc-driver) succeeded.
+- **CI green**: the first run on GitHub Actions succeeded.
   Without secrets, unit tests + PBT (more than 350) → shadowJar + relocation / service registration
   verification all passed. Integration tests were skipped automatically by enabledIf
 - **Visual verification in DataGrip**: the user confirmed Test Connection (DBMS: SQLite 3.45.1 /

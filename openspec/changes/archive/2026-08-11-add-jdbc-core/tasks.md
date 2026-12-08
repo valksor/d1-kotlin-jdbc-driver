@@ -60,6 +60,6 @@
 - [x] 10.1 `./gradlew test` fully green without environment variables (integration tests are skipped, and `./gradlew check` including `verifyRuntimeDependencies` is green, with no added runtime dependencies)
 - [x] 10.2 `./gradlew test` fully green with environment variables = **a SELECT against a real D1 succeeds** (completion gate). Confirm that no test tables remain
 - [x] 10.3 `./gradlew shadowJar` green (including relocation verification + service file verification)
-- [x] 10.4 Confirm that `openspec validate add-jdbc-core --strict` passes, and commit the whole set of changes
+- [x] 10.4 Confirm that `openspec validate add-jdbc-core --strict` passes, and commit the whole set of changes unsigned (do not push)
 
 > Names and external references were updated after this change was archived.

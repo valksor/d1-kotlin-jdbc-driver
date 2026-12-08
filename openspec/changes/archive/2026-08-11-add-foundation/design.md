@@ -27,7 +27,7 @@ requirements.
 
 ## Decisions
 
-### D1. Base package name = `dev.valksor.d1jdbc` [approved in review 2026-08-11]
+### D1. Base package name = `dev.valksor.d1jdbc` (originally decided under the previous owner's name on 2026-08-11; renamed later)
 
 Following the policy that the author name is expressed in the package name (PLAN.md §4-1), the base
 package is `dev.valksor.d1jdbc`. The relocation target is `dev.valksor.d1jdbc.shaded.kotlin`.
