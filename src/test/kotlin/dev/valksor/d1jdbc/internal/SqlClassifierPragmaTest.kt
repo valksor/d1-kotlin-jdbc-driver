@@ -13,6 +13,7 @@ class SqlClassifierPragmaTest : FunSpec({
             SqlClassifier.pragmaArgument("PRAGMA table_info(\"a\"\"b\")") shouldBe "a\"b"
             SqlClassifier.pragmaArgument("PRAGMA table_info(`t`)") shouldBe "t"
             SqlClassifier.pragmaArgument("PRAGMA table_info([t])") shouldBe "t"
+            SqlClassifier.pragmaArgument("PRAGMA \"main\".table_xinfo(\"_cf_KV\")") shouldBe "_cf_KV"
             SqlClassifier.pragmaArgument("PRAGMA table_info(t) ; -- done") shouldBe "t"
         }
 
@@ -42,6 +43,9 @@ class SqlClassifierPragmaTest : FunSpec({
         test("a schema qualifier is dropped and the PRAGMA name returned") {
             SqlClassifier.pragmaName("PRAGMA main.journal_mode") shouldBe "journal_mode"
             SqlClassifier.pragmaName("PRAGMA main . table_info('t')") shouldBe "table_info"
+            SqlClassifier.pragmaName("PRAGMA \"main\".table_xinfo(\"t\")") shouldBe "table_xinfo"
+            SqlClassifier.pragmaName("PRAGMA `main`.journal_mode") shouldBe "journal_mode"
+            SqlClassifier.pragmaName("PRAGMA [main].index_list(t)") shouldBe "index_list"
         }
 
         test("leading whitespace and comments do not change the result") {

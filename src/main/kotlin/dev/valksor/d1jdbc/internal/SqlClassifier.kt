@@ -47,12 +47,17 @@ object SqlClassifier {
      * D1 has a single schema, so a schema qualifier such as `PRAGMA main.journal_mode`
      * is dropped and only the PRAGMA name is used.
      */
-    fun pragmaName(sql: String): String? {
-        val scanner = SqlScanner(sql)
+    fun pragmaName(sql: String): String? = readPragmaName(SqlScanner(sql))
+
+    /**
+     * Reads `PRAGMA [schema.]name` from the start and returns the name in lowercase, leaving the
+     * scanner just after it. The schema may be bare or quoted (IDEs send `"main".table_xinfo(...)`).
+     */
+    private fun readPragmaName(scanner: SqlScanner): String? {
         scanner.skipIgnorable()
         if (!scanner.atWordStart() || scanner.readWord() != PRAGMA) return null
 
-        val first = scanner.readWordAfterIgnorable() ?: return null
+        val first = scanner.readRawToken() ?: return null
         if (!scanner.consumeIfNext('.')) return first.lowercase()
         return scanner.readWordAfterIgnorable()?.lowercase()
     }
@@ -64,11 +69,7 @@ object SqlClassifier {
      */
     fun pragmaArgument(sql: String): String? {
         val scanner = SqlScanner(sql)
-        scanner.skipIgnorable()
-        if (!scanner.atWordStart() || scanner.readWord() != PRAGMA) return null
-
-        scanner.readWordAfterIgnorable() ?: return null
-        if (scanner.consumeIfNext('.')) scanner.readWordAfterIgnorable() ?: return null
+        readPragmaName(scanner) ?: return null
         if (!scanner.consumeIfNext('(')) return null
         val argument = scanner.readRawToken() ?: return null
         // Only the plain query form `PRAGMA name(arg)` with an optional `;`; anything after it is not ours to answer.

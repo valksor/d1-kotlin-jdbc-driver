@@ -213,6 +213,7 @@ class D1StatementBatchTest : FunSpec({
                     "PRAGMA main.table_xinfo(\"_cf_KV\")",
                     "pragma index_list('_CF_KV')",
                     "PRAGMA foreign_key_list(`_cf_KV`)",
+                    "pragma \"main\".table_xinfo(\"_cf_KV\")",
                 )) {
                     statement.executeQuery(sql).next() shouldBe false
                 }
