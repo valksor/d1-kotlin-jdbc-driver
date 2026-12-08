@@ -40,7 +40,7 @@ To update to a newer version, download the new JAR and replace the old one in
 
 1. Open **File → Data Sources and Drivers → Drivers** and press `+` to create a new driver
 2. Add the JAR above to **Driver Files** (the JAR is registered via `META-INF/services`,
-   so the Driver class `dev.thinkami.d1jdbc.D1Driver` is detected automatically)
+   so the Driver class `dev.valksor.d1jdbc.D1Driver` is detected automatically)
 3. Add `jdbc:cloudflare:d1://{database}` to **URL templates**
 
 > **Why the DBMS shows up as "SQLITE"**: this driver reports `SQLite` as its DBMS name.

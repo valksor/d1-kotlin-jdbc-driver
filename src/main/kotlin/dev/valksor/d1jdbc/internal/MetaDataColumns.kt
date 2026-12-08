@@ -1,0 +1,116 @@
+package dev.valksor.d1jdbc.internal
+
+/**
+ * The column layout each [java.sql.DatabaseMetaData] listing must return.
+ *
+ * Even with no rows, the columns must follow the JDBC specification. IDEs read values by column
+ * name, so a wrong name or order yields a broken result rather than an empty one.
+ * Defining them in one place lets the implementation focus on building rows.
+ */
+internal object MetaDataColumns {
+
+    val CATALOGS = listOf("TABLE_CAT")
+
+    val SCHEMAS = listOf("TABLE_SCHEM", "TABLE_CATALOG")
+
+    val TABLE_TYPES = listOf("TABLE_TYPE")
+
+    val TABLES = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS",
+        "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "SELF_REFERENCING_COL_NAME", "REF_GENERATION",
+    )
+
+    val COLUMNS = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME",
+        "COLUMN_SIZE", "BUFFER_LENGTH", "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS",
+        "COLUMN_DEF", "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION",
+        "IS_NULLABLE", "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE",
+        "IS_AUTOINCREMENT", "IS_GENERATEDCOLUMN",
+    )
+
+    val PRIMARY_KEYS = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ", "PK_NAME",
+    )
+
+    /** Layout shared by getImportedKeys / getExportedKeys / getCrossReference. */
+    val CROSS_REFERENCE = listOf(
+        "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME",
+        "FKTABLE_CAT", "FKTABLE_SCHEM", "FKTABLE_NAME", "FKCOLUMN_NAME",
+        "KEY_SEQ", "UPDATE_RULE", "DELETE_RULE", "FK_NAME", "PK_NAME", "DEFERRABILITY",
+    )
+
+    val INDEX_INFO = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE", "INDEX_QUALIFIER", "INDEX_NAME",
+        "TYPE", "ORDINAL_POSITION", "COLUMN_NAME", "ASC_OR_DESC", "CARDINALITY", "PAGES",
+        "FILTER_CONDITION",
+    )
+
+    val PROCEDURES = listOf(
+        "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "RESERVED1", "RESERVED2", "RESERVED3",
+        "REMARKS", "PROCEDURE_TYPE", "SPECIFIC_NAME",
+    )
+
+    val PROCEDURE_COLUMNS = listOf(
+        "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "COLUMN_NAME", "COLUMN_TYPE",
+        "DATA_TYPE", "TYPE_NAME", "PRECISION", "LENGTH", "SCALE", "RADIX", "NULLABLE", "REMARKS",
+        "COLUMN_DEF", "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION",
+        "IS_NULLABLE", "SPECIFIC_NAME",
+    )
+
+    val FUNCTIONS = listOf(
+        "FUNCTION_CAT", "FUNCTION_SCHEM", "FUNCTION_NAME", "REMARKS", "FUNCTION_TYPE", "SPECIFIC_NAME",
+    )
+
+    val FUNCTION_COLUMNS = listOf(
+        "FUNCTION_CAT", "FUNCTION_SCHEM", "FUNCTION_NAME", "COLUMN_NAME", "COLUMN_TYPE", "DATA_TYPE",
+        "TYPE_NAME", "PRECISION", "LENGTH", "SCALE", "RADIX", "NULLABLE", "REMARKS",
+        "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE", "SPECIFIC_NAME",
+    )
+
+    val UDTS = listOf(
+        "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "CLASS_NAME", "DATA_TYPE", "REMARKS", "BASE_TYPE",
+    )
+
+    val SUPER_TABLES = listOf("TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "SUPERTABLE_NAME")
+
+    val SUPER_TYPES = listOf(
+        "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "SUPERTYPE_CAT", "SUPERTYPE_SCHEM", "SUPERTYPE_NAME",
+    )
+
+    val ATTRIBUTES = listOf(
+        "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "ATTR_NAME", "DATA_TYPE", "ATTR_TYPE_NAME",
+        "ATTR_SIZE", "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS", "ATTR_DEF",
+        "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE",
+        "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE",
+    )
+
+    val TABLE_PRIVILEGES = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "GRANTOR", "GRANTEE", "PRIVILEGE", "IS_GRANTABLE",
+    )
+
+    val COLUMN_PRIVILEGES = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "GRANTOR", "GRANTEE", "PRIVILEGE",
+        "IS_GRANTABLE",
+    )
+
+    /** Layout shared by getBestRowIdentifier and getVersionColumns. */
+    val BEST_ROW_IDENTIFIER = listOf(
+        "SCOPE", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE", "BUFFER_LENGTH",
+        "DECIMAL_DIGITS", "PSEUDO_COLUMN",
+    )
+
+    val PSEUDO_COLUMNS = listOf(
+        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "COLUMN_SIZE",
+        "DECIMAL_DIGITS", "NUM_PREC_RADIX", "COLUMN_USAGE", "REMARKS", "CHAR_OCTET_LENGTH",
+        "IS_NULLABLE",
+    )
+
+    val CLIENT_INFO_PROPERTIES = listOf("NAME", "MAX_LEN", "DEFAULT_VALUE", "DESCRIPTION")
+
+    val TYPE_INFO = listOf(
+        "TYPE_NAME", "DATA_TYPE", "PRECISION", "LITERAL_PREFIX", "LITERAL_SUFFIX", "CREATE_PARAMS",
+        "NULLABLE", "CASE_SENSITIVE", "SEARCHABLE", "UNSIGNED_ATTRIBUTE", "FIXED_PREC_SCALE",
+        "AUTO_INCREMENT", "LOCAL_TYPE_NAME", "MINIMUM_SCALE", "MAXIMUM_SCALE", "SQL_DATA_TYPE",
+        "SQL_DATETIME_SUB", "NUM_PREC_RADIX",
+    )
+}

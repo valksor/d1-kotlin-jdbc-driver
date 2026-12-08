@@ -7,11 +7,11 @@ plugins {
     alias(libs.plugins.shadow)
 }
 
-group = "dev.thinkami"
+group = "dev.valksor"
 version = "0.0.3"
 
 /** Relocation target. Kept in one place so it cannot drift from the JAR contents. */
-val shadedPackage = "dev.thinkami.d1jdbc.shaded"
+val shadedPackage = "dev.valksor.d1jdbc.shaded"
 
 repositories {
     mavenCentral()
@@ -55,7 +55,7 @@ tasks.register<JavaExec>("seedD1") {
     description = "Loads seed.sql into real D1 (skips if the connection environment variables are missing)"
     group = "application"
     classpath = seed.runtimeClasspath
-    mainClass.set("dev.thinkami.d1jdbc.seed.SeedD1Kt")
+    mainClass.set("dev.valksor.d1jdbc.seed.SeedD1Kt")
     args(layout.projectDirectory.file("seed.sql").asFile.path)
     // Connection settings pass through environment variables. The build script never touches the values.
     environment(System.getenv())
