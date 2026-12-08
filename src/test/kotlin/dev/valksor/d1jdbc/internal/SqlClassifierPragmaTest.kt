@@ -13,6 +13,7 @@ class SqlClassifierPragmaTest : FunSpec({
             SqlClassifier.pragmaArgument("PRAGMA table_info(\"a\"\"b\")") shouldBe "a\"b"
             SqlClassifier.pragmaArgument("PRAGMA table_info(`t`)") shouldBe "t"
             SqlClassifier.pragmaArgument("PRAGMA table_info([t])") shouldBe "t"
+            SqlClassifier.pragmaArgument("PRAGMA table_info(t) ; -- done") shouldBe "t"
         }
 
         test("gives null without a parenthesized argument or for non-PRAGMA statements") {
@@ -20,6 +21,9 @@ class SqlClassifierPragmaTest : FunSpec({
             SqlClassifier.pragmaArgument("PRAGMA foreign_keys = ON") shouldBe null
             SqlClassifier.pragmaArgument("PRAGMA table_info('unterminated") shouldBe null
             SqlClassifier.pragmaArgument("SELECT table_info(_cf_KV)") shouldBe null
+            SqlClassifier.pragmaArgument("PRAGMA table_info('_cf_KV') = 1") shouldBe null
+            SqlClassifier.pragmaArgument("PRAGMA table_info(_cf_KV); SELECT 1") shouldBe null
+            SqlClassifier.pragmaArgument("PRAGMA table_info(_cf_KV") shouldBe null
         }
     }
 

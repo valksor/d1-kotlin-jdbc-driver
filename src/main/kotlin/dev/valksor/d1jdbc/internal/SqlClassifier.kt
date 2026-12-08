@@ -59,8 +59,8 @@ object SqlClassifier {
 
     /**
      * Returns the parenthesized argument of a PRAGMA statement (`PRAGMA table_info("t")` gives `t`),
-     * unquoted and with doubled quotes undone. null when the statement is not a PRAGMA or has no
-     * parenthesized argument.
+     * unquoted and with doubled quotes undone. null when the statement is not exactly that query
+     * form (an optional trailing `;` is allowed).
      */
     fun pragmaArgument(sql: String): String? {
         val scanner = SqlScanner(sql)
@@ -70,7 +70,11 @@ object SqlClassifier {
         scanner.readWordAfterIgnorable() ?: return null
         if (scanner.consumeIfNext('.')) scanner.readWordAfterIgnorable() ?: return null
         if (!scanner.consumeIfNext('(')) return null
-        return scanner.readRawToken()
+        val argument = scanner.readRawToken() ?: return null
+        // Only the plain query form `PRAGMA name(arg)` with an optional `;`; anything after it is not ours to answer.
+        if (!scanner.consumeIfNext(')')) return null
+        scanner.consumeIfNext(';')
+        return if (scanner.atEnd()) argument else null
     }
 
     private fun firstKeyword(sql: String): String? {
@@ -109,6 +113,12 @@ private class SqlScanner(private val sql: String) {
                 else -> return
             }
         }
+    }
+
+    /** Skips whitespace and comments; true when nothing remains. */
+    fun atEnd(): Boolean {
+        skipIgnorable()
+        return index >= sql.length
     }
 
     fun atWordStart(): Boolean = index < sql.length && isWordStart(sql[index])

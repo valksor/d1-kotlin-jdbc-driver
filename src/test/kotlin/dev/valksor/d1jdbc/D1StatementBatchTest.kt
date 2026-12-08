@@ -222,16 +222,16 @@ class D1StatementBatchTest : FunSpec({
             }
         }
 
-        test("table PRAGMAs on user tables and index PRAGMAs on _cf_ indexes still go to D1") {
+        test("table PRAGMAs on user tables, index PRAGMAs on _cf_ indexes, and assignment forms still go to D1") {
             withServer { server, connection ->
-                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
-                server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY))
+                repeat(3) { server.enqueue(MockResponse(code = 200, body = SELECT_ONE_BODY)) }
                 val statement = connection.createStatement()
 
                 statement.executeQuery("PRAGMA table_info(cf_users)")
                 statement.executeQuery("PRAGMA index_info(sqlite_autoindex__cf_KV_1)")
+                statement.execute("PRAGMA table_info('_cf_KV') = 1")
 
-                server.requestCount shouldBe 2
+                server.requestCount shouldBe 3
             }
         }
 
