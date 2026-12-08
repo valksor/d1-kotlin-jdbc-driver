@@ -79,7 +79,7 @@ backward compatibility, so it is reviewed at this point, before the implementati
 ## Impact
 
 - New files: `D1Driver.kt` / `D1Connection.kt` / `D1Statement.kt` / `D1ResultSet.kt` /
-  `D1ResultSetMetaData.kt` under `src/main/kotlin/dev/thinkami/d1jdbc/`; the URL parser, the
+  `D1ResultSetMetaData.kt` under `src/main/kotlin/dev/valksor/d1jdbc/`; the URL parser, the
   foundation for delegating unimplemented methods, and exception conversion in `internal/`;
   `src/main/resources/META-INF/services/java.sql.Driver`
 - New tests: example tests for Driver/Connection/Statement/ResultSet with MockWebServer, PBT for URL
@@ -91,3 +91,5 @@ backward compatibility, so it is reviewed at this point, before the implementati
   the JDK)
 - Secrets: the integration tests read `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` /
   `CLOUDFLARE_D1_DATABASE_ID`. Their values do not appear in code, logs, or assertion messages
+
+> Names and external references were updated after this change was archived.

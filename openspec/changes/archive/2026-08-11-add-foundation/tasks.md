@@ -5,7 +5,7 @@
 - [x] 1.1 Check DataGrip's JBR version and decide jvmTarget (design D2. Probably 21. Record the finding in design.md)
 - [x] 1.2 Introduce the Gradle Wrapper and create `settings.gradle.kts` / `build.gradle.kts` / `gradle/libs.versions.toml` (`rootProject.name = "d1-kotlin-jdbc"` (naming policy in PLAN.md §1, basis of the JAR name), Kotlin/JVM plugin + the decided jvmTarget. The container has no Gradle installation, so to generate the Wrapper, temporarily download and extract the distribution zip from services.gradle.org and run `gradle wrapper` (the download source has been confirmed reachable). Verify: `./gradlew help` succeeds)
 - [x] 1.3 Add the test dependencies (Kotest FunSpec / kotest-property / MockWebServer) to the version catalog, and confirm that `./gradlew test` is green with one sample test
-- [x] 1.4 Create the directory skeleton `src/main/kotlin/.../internal/` for the base package `dev.thinkami.d1jdbc` (the name settled by the review)
+- [x] 1.4 Create the directory skeleton `src/main/kotlin/.../internal/` for the base package `dev.valksor.d1jdbc` (the name settled by the review)
 
 ## 2. JSON codec (spec: json-codec)
 
@@ -28,7 +28,7 @@
 
 ## 5. Shaded JAR and relocation (spec: build-distribution)
 
-- [x] 5.1 Introduce the Shadow plugin and configure relocation (`kotlin.**` / `org.jetbrains.**` / `org.intellij.**` → `dev.thinkami.d1jdbc.shaded.**`) (verify: `./gradlew shadowJar` produces `build/libs/*-all.jar`)
+- [x] 5.1 Introduce the Shadow plugin and configure relocation (`kotlin.**` / `org.jetbrains.**` / `org.intellij.**` → `dev.valksor.d1jdbc.shaded.**`) (verify: `./gradlew shadowJar` produces `build/libs/*-all.jar`)
 - [x] 5.2 Implement the relocation verification task `verifyShadowRelocation` and hook it to shadowJar (verify: `./gradlew shadowJar` green. Also confirm that it fails when the relocation settings are temporarily removed, then restore them)
 - [x] 5.3 Add a test or task that verifies runtimeClasspath contains only kotlin-stdlib and its transitive dependencies (verify: the task/test is green. MockWebServer and the like have not leaked into runtime)
 
@@ -37,3 +37,5 @@
 - [x] 6.1 `./gradlew test` fully green (confirmed by running without network or secret environment variables)
 - [x] 6.2 `./gradlew shadowJar` green + visually inspect the JAR entry list and confirm there are no classes directly under `kotlin/`
 - [x] 6.3 Confirm that `openspec validate add-foundation --strict` passes, and commit the whole set of changes
+
+> Names and external references were updated after this change was archived.

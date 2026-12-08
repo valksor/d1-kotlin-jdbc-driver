@@ -3,7 +3,7 @@
 ## Context
 
 Through change B, one vertical slice of Driver / Connection / Statement / ResultSet works in
-`dev.thinkami.d1jdbc`, and DataGrip's Test Connection is green (see proposal.md for the motivation;
+`dev.valksor.d1jdbc`, and DataGrip's Test Connection is green (see proposal.md for the motivation;
 the four delta specs are the source of truth for requirements). Unimplemented methods fall to
 `SQLFeatureNotSupportedException` (`0A000`) through `by` delegation, so the main work of this change
 is "overriding and filling in the methods that are needed". DataGrip's introspection hits `0A000` in
@@ -352,7 +352,7 @@ is returned (as in the delta spec).
 Both parts of the change C completion gate in PLAN.md §3, "CI green + the user's visual verification
 in DataGrip", were satisfied.
 
-- **CI green**: the first run on GitHub Actions (thinkAmi/d1-kotlin-jdbc-driver) succeeded.
+- **CI green**: the first run on GitHub Actions (valksor/d1-kotlin-jdbc-driver) succeeded.
   Without secrets, unit tests + PBT (more than 350) → shadowJar + relocation / service registration
   verification all passed. Integration tests were skipped automatically by enabledIf
 - **Visual verification in DataGrip**: the user confirmed Test Connection (DBMS: SQLite 3.45.1 /
@@ -361,3 +361,4 @@ in DataGrip", were satisfied.
   display of the seed data, and grid editing Submit (single cell, multiple rows, multiple columns)
 - Locally, the history was re-signed at push time (aligned to origin after confirming the trees match)
 
+> Names and external references were updated after this change was archived.

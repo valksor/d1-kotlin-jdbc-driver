@@ -23,7 +23,7 @@ The primary target is use from DataGrip (JetBrains IDE). It is distributed as a 
 | D1 for integration tests | Database name `d1-jdbc-driver-test` (already created in a Cloudflare account dedicated to integration tests) |
 | Development process | Spec-driven with OpenSpec (Fission-AI/openspec) |
 | Supported scope | Only use from the Database Tools of JetBrains IDEs (DataGrip, IntelliJ IDEA Ultimate, etc.) is supported. Behavior in other JDBC hosts, such as application embedding, is not guaranteed. Cloudflare Workers has no Java runtime, so it is not considered as a usage path (investigated 2026-08) |
-| Naming policy | The repository and artifact name is `d1-kotlin-jdbc-driver` (renamed 2026-08-12; set in `rootProject.name` and used as the base of the JAR name). The supported scope is stated in the README and `getDriverName()`, not in the name. The local folder stays `/workspaces/d1-kotlin-jdbc` (to keep the devcontainer volumes and SSH settings) |
+| Naming policy | The repository and artifact name is `d1-kotlin-jdbc-driver` (renamed 2026-08-12; set in `rootProject.name` and used as the base of the JAR name). The supported scope is stated in the README and `getDriverName()`, not in the name. |
 | Versioning | Until release, stay on the **0.0.x series** and increase it monotonically for each verification build (DataGrip may not pick up a replaced JAR with the same name, so change the number, and therefore the JAR name, every time to avoid using a stale build by mistake). **The user decides when the driver is releasable and raises it to 0.1.0 at that point** (decided 2026-08-12. The early 0.1/0.2 were pre-release working numbers and are treated as skipped) |
 
 ### Definition of "Zero Dependencies"
@@ -41,28 +41,8 @@ Make no exceptions such as "it is short" or "this is the MIT part". This rule is
 
 ## 2. Development Environment
 
-- Connect from Claude Desktop over SSH to a devcontainer on mac + Docker Desktop (reusing the existing
-  `Host devcontainer-*` + ProxyCommand configuration). SSH host name: `devcontainer-d1-kotlin-jdbc`
-- Remote folder: `/workspaces/d1-kotlin-jdbc`
-
-### devcontainer.json Essentials
-
-- Image: `mcr.microsoft.com/devcontainers/java:21`
-- features: **add `ghcr.io/devcontainers/features/node:1`** in addition to `sshd` (the OpenSpec CLI
-  requires Node.js 20.19+, and the base image has no Node)
-- mounts:
-  - SSH public key (read-only bind)
-  - `~/.config/d1-jdbc/secrets.env` → `/tmp/d1-secrets.env` (read-only bind)
-  - `claude-code-config-${devcontainerId}` → `~/.claude` (named volume)
-  - `gradle-cache-${devcontainerId}` → `~/.gradle` (named volume)
-- **Do not** move `build/` into a named volume (the host's DataGrip reads the shaded JAR from it)
-
-### post-create.sh Essentials
-
-- Install `netcat-openbsd` and register the public key in authorized_keys
-- chown the named volumes
-- Propagate `CLAUDE_CONFIG_DIR` and the `/tmp/d1-secrets.env` environment variables through `.bashrc`
-- **Add `npm install -g @fission-ai/openspec@latest`**
+- Work directly on the host (macOS) with JDK 21 and Node.js 20.19+ (the OpenSpec CLI needs Node:
+  `npm install -g @fission-ai/openspec@latest`)
 
 ### Allowed Domains If Egress Restriction Is Introduced
 
@@ -71,11 +51,8 @@ Make no exceptions such as "it is short" or "this is the MIT part". This rule is
 
 ### Secret Management
 
-- Put `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_D1_DATABASE_ID` in
-  `~/.config/d1-jdbc/secrets.env` (host side, chmod 600) and bind it read-only into the container.
-  Do not use an in-repository `.env`
-- This approach lowers the probability of accidental commits, copies, and leaks into context;
-  it is not access control against processes inside the container
+- Set `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_D1_DATABASE_ID` in the host shell
+  environment. Do not use an in-repository `.env`
 
 ### API Token (Already Issued; Operating Rules)
 
@@ -100,11 +77,11 @@ Make no exceptions such as "it is short" or "this is the MIT part". This rule is
 
 ### Flow of the First Session
 
-1. VS Code "Reopen in Container" → post-create.sh installs nc / Node / the OpenSpec CLI
-2. **The user** runs `openspec init` once in the VS Code integrated terminal (done, v1.8.0).
+1. Install the OpenSpec CLI on the host
+2. **The user** runs `openspec init` once (done, v1.8.0).
    It generates `openspec/config.yaml` (specs/ and changes/ are empty), `.claude/commands/opsx/`, and
    `.claude/skills/openspec-*`. CLAUDE.md is not generated or modified. Commit these
-3. Connect over SSH from Claude Desktop and start a session (open it after init, because `/opsx:*`
+3. Start a Claude Code session (open it after init, because `/opsx:*`
    is loaded at session start)
 4. Write the conventions in this document into **`context:` (and `rules:` if needed) in `openspec/config.yaml`**,
    create CLAUDE.md (no-copying rule, etc.), then start implementation with `/opsx:propose` for change A
@@ -318,5 +295,3 @@ Test dependencies are outside the zero-dependency rule. Three layers built aroun
 - MockWebServer: https://github.com/square/okhttp/tree/master/mockwebserver
 - Reference implementations (design ideas only; no code copying):
   https://github.com/afkfish/d1-jdbc-driver / https://github.com/isaac-mcfadyen/d1-jdbc-driver
-- Claude Code Desktop SSH sessions: https://code.claude.com/docs/ja/desktop#ssh-sessions
-- Source article for the SSH connection setup (in Japanese): https://thinkami.hatenablog.com/entry/2026/08/08/220427

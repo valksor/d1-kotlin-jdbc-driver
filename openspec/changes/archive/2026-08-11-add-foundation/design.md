@@ -27,11 +27,11 @@ requirements.
 
 ## Decisions
 
-### D1. Base package name = `dev.thinkami.d1jdbc` [approved in review 2026-08-11]
+### D1. Base package name = `dev.valksor.d1jdbc` [approved in review 2026-08-11]
 
 Following the policy that the author name is expressed in the package name (PLAN.md §4-1), the base
-package is `dev.thinkami.d1jdbc`. The relocation target is `dev.thinkami.d1jdbc.shaded.kotlin`.
-The alternatives considered were `com.github.thinkami.d1jdbc` / `io.github.thinkami.d1jdbc`
+package is `dev.valksor.d1jdbc`. The relocation target is `dev.valksor.d1jdbc.shaded.kotlin`.
+The alternatives considered were `com.github.valksor.d1jdbc` / `io.github.valksor.d1jdbc`
 (suited to publishing on Maven Central), but they were rejected because there is no plan to publish.
 
 ### D2. jvmTarget = 21 [verified on a real installation 2026-08-11]
@@ -46,7 +46,7 @@ pinned in the version catalog (`gradle/libs.versions.toml`).
 ### D3. Shadow plugin (com.gradleup.shadow) + two groups of relocations
 
 kotlin-stdlib has `org.jetbrains:annotations` as a transitive runtime dependency, so relocation
-covers not only `kotlin.**` → `dev.thinkami.d1jdbc.shaded.kotlin.**` but also the annotation
+covers not only `kotlin.**` → `dev.valksor.d1jdbc.shaded.kotlin.**` but also the annotation
 packages, such as `org.jetbrains.**` / `org.intellij.**` → `...shaded.org.jetbrains.**`.
 The verification task (`verifyShadowRelocation`) runs after shadowJar, scans the JAR entries, and
 fails if there is even one class entry starting with `kotlin/`, `org/jetbrains/`, or `org/intellij/`
@@ -128,3 +128,5 @@ remain read-only as before.
   if needed)
 - Concrete versions of Kotest / MockWebServer / Kotlin / Gradle: pin the latest stable versions at
   apply time in the version catalog (no effect on the specs)
+
+> Names and external references were updated after this change was archived.

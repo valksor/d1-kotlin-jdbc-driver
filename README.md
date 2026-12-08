@@ -134,19 +134,12 @@ See [PLAN.md](PLAN.md) for the overall design (in Japanese).
 
 ### How a development session starts and ends
 
-All development happens inside the devcontainer (for the one-time host-side setup,
-see [docs/host-setup.md](docs/host-setup.md), in Japanese).
+Development happens directly on the host (JDK 21 + Node), with the `CLOUDFLARE_*`
+variables set in the shell environment.
 
-1. **Connect**: start the container with "Reopen in Container" in VS Code. From a
-   terminal, enter the container over SSH (`ssh devcontainer-d1-kotlin-jdbc`; the SSH
-   setup is in the "SSH Connection" section of [docs/host-setup.md](docs/host-setup.md))
-2. **Work**: follow the spec-driven OpenSpec flow (the `/opsx:*` commands; the rules
-   are in [CLAUDE.md](CLAUDE.md) and [PLAN.md](PLAN.md)). Commits made inside the
-   container stay **unsigned**
-3. **Push**: pushing from the container is impossible by design. On the host (mac),
-   run `/resign-commits` (or `resign-commits.sh`) to review the unsigned commits and
-   re-sign them all at once, then run `git push` on the host. **Re-signing changes the
-   commit hashes, so always do it before pushing**
+1. **Work**: follow the spec-driven OpenSpec flow (the `/opsx:*` commands; the rules
+   are in [CLAUDE.md](CLAUDE.md) and [PLAN.md](PLAN.md)) and run `./gradlew test`
+2. **Commit and push**: commit normally (signed) and push to `origin master`
 
 ### How releases work
 
@@ -178,8 +171,3 @@ API:
 This repository is a new implementation. **No code, comments, or identifier names
 were copied from them** (this is an unconditional policy, regardless of their
 licenses). Only design ideas and behavior specifications were taken in.
-
-
-## Related Blog (Written in Japanese)
-
-- [Building a Kotlin JDBC driver for JetBrains IDEs that reads and writes Cloudflare D1](https://thinkami.hatenablog.com/entry/2026/08/15/233350)

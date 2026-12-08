@@ -8,13 +8,9 @@ distributable are defined in the `build-distribution` spec. There is no mechanis
 (versioned publishing) (see proposal.md for the motivation; the `release-publishing` delta spec is
 the source of truth for requirements).
 
-The reference was the author's own thinkAmi/railroads (a two-workflow Build + Release setup derived
-from the IntelliJ Platform Plugin Template). However, railroads has complexity that exists because of
-a later stage, "publishing to Marketplace" (tag cleanup guards when recreating drafts, changelog
-patch PRs, etc.). In this repository the GitHub Release itself is the final distribution point, so it
-can be greatly simplified. No code is copied; only the ideas are taken in (using a draft as the
-approval gate, verifying the artifact count, pinning the SHA with `--target`, hygiene such as SHA
-pinning).
+The GitHub Release itself is the final distribution point, so the workflow stays simple: a draft as
+the approval gate, a check of the artifact count, the SHA pinned with `--target`, and hygiene such as
+SHA-pinned actions.
 
 ## Goals / Non-Goals
 
@@ -52,8 +48,7 @@ anyway, and activity in the repository is infrequent).
 With immutable releases, publishing is irreversible, so a draft is inserted where a human can check
 the content before publishing. To fix something, just discard the draft; **a draft does not create a
 tag** (the tag is created at publish time on the target SHA recorded when the draft was created), so
-discarding needs no tag cleanup. The draft deletion + tag deletion guards of railroads are entirely
-unnecessary thanks to this property.
+discarding needs no tag cleanup. No tag deletion guard is needed.
 
 A re-push while a draft of the same version remains is "delete and recreate"
 (the draft always points to the build of the latest main).
@@ -67,14 +62,13 @@ listing the entire history, which is accepted.
 ### D4: release.yml is a self-contained single workflow with a single job
 
 Rather than passing over the artifacts of ci.yml, test + shadowJar are run again inside release.yml.
-The job is not split either (the build / test / verify / releaseDraft split in railroads is for
-Marketplace verification and artifact passing; here it would only add the complexity of passing
-artifacts between jobs). The trigger is only `on: push: branches: [main]`. The build runs twice, in
+The job is not split either (splitting it would only add the complexity of passing artifacts
+between jobs). The trigger is only `on: push: branches: [main]`. The build runs twice, in
 ci.yml and here, for the same push, but the release candidate check (tag existence check) is placed
 at the start of the job, and non-candidates exit before building, keeping the cost of ordinary pushes
 low.
 
-### D5: Apply the railroads hygiene settings from the start
+### D5: Apply workflow hygiene settings from the start
 
 - Pin all actions to commit SHAs (this change also brings ci.yml in line.
   Continuous checking of pinning = a pinact workflow is not introduced - proposal Non-goals)
@@ -146,3 +140,5 @@ immutable, but this does no harm.
 ## Open Questions
 
 None (the procedure for updating the JAR in DataGrip is handled within the README addition).
+
+> Names and external references were updated after this change was archived.

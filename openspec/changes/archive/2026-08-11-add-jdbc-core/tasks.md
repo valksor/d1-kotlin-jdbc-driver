@@ -51,7 +51,7 @@
 
 ## 9. Integration tests (spec: build-distribution / jdbc-* in general)
 
-- [x] 9.1 In `src/test/kotlin/dev/thinkami/d1jdbc/integration/`, create the test infrastructure that reads connection information from environment variables and applies `enabledIf` on the presence of `CLOUDFLARE_API_TOKEN` (generation of a unique `it_` prefix and `DROP TABLE IF EXISTS` in `afterSpec`) (design D11. Verify: running without the environment variables skips them and `./gradlew test` is green)
+- [x] 9.1 In `src/test/kotlin/dev/valksor/d1jdbc/integration/`, create the test infrastructure that reads connection information from environment variables and applies `enabledIf` on the presence of `CLOUDFLARE_API_TOKEN` (generation of a unique `it_` prefix and `DROP TABLE IF EXISTS` in `afterSpec`) (design D11. Verify: running without the environment variables skips them and `./gradlew test` is green)
 - [x] 9.2 Write the vertical slice integration test: connect → `SELECT 1` → `CREATE TABLE it_xxx` → `INSERT` (integer, real, string, NULL, Japanese string) → verify values and types with `SELECT` → `DROP TABLE` (verify: `./gradlew test` green with the environment variables present)
 - [x] 9.3 Write integration tests for failure cases against a real D1: `isValid()` = false and `28000` with an invalid token, `42000` for a `SELECT` on a nonexistent table (verify: same as above. Do not put the token value in logs or messages)
 
@@ -60,4 +60,6 @@
 - [x] 10.1 `./gradlew test` fully green without environment variables (integration tests are skipped, and `./gradlew check` including `verifyRuntimeDependencies` is green, with no added runtime dependencies)
 - [x] 10.2 `./gradlew test` fully green with environment variables = **a SELECT against a real D1 succeeds** (completion gate). Confirm that no test tables remain
 - [x] 10.3 `./gradlew shadowJar` green (including relocation verification + service file verification)
-- [x] 10.4 Confirm that `openspec validate add-jdbc-core --strict` passes, and commit the whole set of changes unsigned (do not push)
+- [x] 10.4 Confirm that `openspec validate add-jdbc-core --strict` passes, and commit the whole set of changes
+
+> Names and external references were updated after this change was archived.

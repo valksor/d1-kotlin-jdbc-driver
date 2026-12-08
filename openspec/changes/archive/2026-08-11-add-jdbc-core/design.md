@@ -3,7 +3,7 @@
 ## Context
 
 Change A completed the JSON codec, `D1HttpClient` (including retries), and the SQL classifier in
-`dev.thinkami.d1jdbc.internal` (see proposal.md for the motivation; the four delta specs are the
+`dev.valksor.d1jdbc.internal` (see proposal.md for the motivation; the four delta specs are the
 source of truth for requirements).
 This change puts the `java.sql.*` implementation on top of them and builds one vertical slice in
 which a `SELECT` reaches a real D1 from `DriverManager`.
@@ -54,7 +54,7 @@ jdbc:cloudflare:d1://<database_id>
 | account_id | Not included in the URL |
 
 The author name does not appear in the URL; it is expressed in the package name
-`dev.thinkami.d1jdbc` (PLAN.md §4-1).
+`dev.valksor.d1jdbc` (PLAN.md §4-1).
 
 #### 1-2. Connection properties (all recognized keys)
 
@@ -326,3 +326,5 @@ Properties only).
   "faking transactions" by buffering statements behind `setAutoCommit(false)` and sending them
   together at commit is not done, because it breaks the return value contract of `executeUpdate()`
   and read-your-writes (D5 stands)
+
+> Names and external references were updated after this change was archived.
