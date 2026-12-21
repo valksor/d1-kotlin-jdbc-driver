@@ -26,7 +26,7 @@ Everything under `reference/` is a read-only clone of reference implementations 
   you may create and drop tables freely. Give test tables the `it_` prefix and drop them in teardown
 - The token is an Account API Token. The driver implementation uses only the D1 API under `/accounts/` and
   does not call `/user/*` endpoints (PLAN.md §4-3)
-- Commit normally (signed) and push to `origin master` after committing
+- Commit normally (signed)
 
 ## README maintenance
 
